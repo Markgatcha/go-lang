@@ -14,6 +14,7 @@ func TestPathologicalInputs(t *testing.T) {
 		"manyStatements":  strings.Repeat("s = TextContent(\"x\")\n", 5000) + "root = s\n",
 		"nestedCalls500":  "root = " + strings.Repeat("Stack([", 500) + strings.Repeat("])", 500) + "\n",
 		"nestedTernary":   "root = " + strings.Repeat("true ? ", 1000) + "1" + strings.Repeat(" : 2", 1000) + "\n",
+		"nestedEach":      "data = Query(\"x\", {}, {rows: [{kids: [{name: \"a\"}, {name: \"b\"}]}, {kids: [{name: \"c\"}]}]})\nroot = TextContent(@Count(@Each(data.rows, \"r\", @Each(r.kids, \"k\", k.name))))\n",
 		"deepMemberChain": "data = Query(\"x\", {}, {a: {}})\nroot = TextContent(data" + strings.Repeat(".a", 1000) + ")\n",
 	}
 	for name, src := range cases {
