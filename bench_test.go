@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"io"
 	"os"
 	"testing"
 )
@@ -121,5 +122,20 @@ func BenchmarkParseMessage(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = ParseMessage(text)
+	}
+}
+
+func BenchmarkRenderToDashboard(b *testing.B) {
+	src, err := os.ReadFile("examples/dashboard.lang")
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := NewParser()
+	p.Feed(string(src))
+	p.Finish()
+	r := NewRenderer(72, false)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = r.RenderTo(io.Discard, p.Root())
 	}
 }

@@ -161,6 +161,9 @@ Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 - Render signup / reactive repos table: ~13µs/op
 - Render dashboard (KPIs, cards, table, chart, slider): ~43µs/op
 
+Pathological inputs (deep nesting, 20k-term concatenation chains,
+100KB strings) stay under ~60ms each (see robustness_test.go).
+
 Feed LLM-sized chunks for best throughput: byte-at-a-time feeding is
 supported and correct, but re-attempts the partial statement per byte.
 
