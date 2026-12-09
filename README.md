@@ -57,7 +57,7 @@ The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
 | Layout | `Stack`, `Card`, `CardHeader`, `Modal`, `Divider`/`Separator`, `Spacer` |
 | Text | `TextContent`, `Label`, `IconText`, `InlineHeader`, `CodeBlock` |
 | Forms | `Form`, `FormControl`, `Input`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows) |
-| Data | `Table`/`Col`, `BarChart`, `LineChart`, `Metric` |
+| Data | `Table`/`Col`, `BarChart`, `LineChart`, `Metric`, `Series` (chart helper) |
 | Feedback | `Callout`, `Tag`, `Skeleton` |
 | Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
 | Media & lists | `Image`, `ListBlock`/`ListItem`, `Steps` |

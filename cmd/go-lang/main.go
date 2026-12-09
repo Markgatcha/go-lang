@@ -47,6 +47,7 @@ func main() {
 		noColor    = flag.Bool("no-color", false, "disable ANSI colors")
 		delay      = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
 		inspect    = flag.Bool("inspect", false, "print parse inspection after rendering")
+		maxLines   = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
 		colorForce = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
 	)
 	flag.Usage = func() {
@@ -65,7 +66,7 @@ func main() {
 
 	visited := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
-	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce))
+	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
 	parser := oui.NewParser()
 
 	if *stdin {

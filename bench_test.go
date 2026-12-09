@@ -90,3 +90,36 @@ func BenchmarkRenderRepos(b *testing.B) {
 		_ = r.RenderParser(p)
 	}
 }
+
+func BenchmarkFeedBytesSignup(b *testing.B) {
+	src, err := os.ReadFile("examples/signup.lang")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p := NewParser()
+		p.FeedBytes(src)
+		p.Finish()
+	}
+}
+
+func BenchmarkMergeStatements(b *testing.B) {
+	prev, err := os.ReadFile("examples/dashboard.lang")
+	if err != nil {
+		b.Fatal(err)
+	}
+	patch := "root = Stack([header])\nheader = TextContent(\"Patched\")\n"
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = MergeStatements(string(prev), patch)
+	}
+}
+
+func BenchmarkParseMessage(b *testing.B) {
+	text := "]]>openui:content\nroot = Card([title])\ntitle = TextContent(\"Hi\")\n]]>openui:context {\"formState\":{\"note\":\"rush\"}}\n]]>openui:end\n"
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = ParseMessage(text)
+	}
+}
