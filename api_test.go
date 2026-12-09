@@ -273,3 +273,17 @@ func TestComponentGroupsMatchSupported(t *testing.T) {
 		t.Errorf("grouped prompt missing Forms section:\n%s", prompt)
 	}
 }
+
+func TestFeedReader(t *testing.T) {
+	src, err := os.ReadFile("examples/signup.lang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewParser()
+	if err := p.FeedReader(strings.NewReader(string(src))); err != nil {
+		t.Fatal(err)
+	}
+	if p.Root() == nil || p.Root().Str != "Stack" || p.Streaming() {
+		t.Fatalf("FeedReader root=%+v streaming=%v", p.Root(), p.Streaming())
+	}
+}

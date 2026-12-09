@@ -1,7 +1,9 @@
 package golang
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"iter"
 	"maps"
 	"strconv"
@@ -447,4 +449,23 @@ func groupedComponents() string {
 		b.WriteString("- " + g.Name + ": " + strings.Join(g.Components, ", ") + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// FeedReader streams a program from r line by line (for example an LLM
+// HTTP response body), feeding each line as it arrives, and finishes the
+// stream at EOF. It is a no-op (returning nil) on a closed parser.
+func (p *Parser) FeedReader(r io.Reader) error {
+	if p.closed {
+		return nil
+	}
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		p.Feed(scanner.Text() + "\n")
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	p.Finish()
+	return nil
 }
