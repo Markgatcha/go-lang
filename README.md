@@ -135,12 +135,12 @@ stream chunks -> Parser -> Resolver -> Renderer -> terminal
 
 Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-- Feed whole signup example: ~36µs/op
-- Feed byte-by-byte (worst case): ~186µs/op, 261 allocs/op - a
+- Feed whole signup example: ~32µs/op
+- Feed byte-by-byte (worst case): ~165µs/op, 261 allocs/op - a
   zero-allocation boundary prescan skips parse attempts on partial
   statements, vs ~715µs/op and 8,286 allocs/op before it
 - Render signup / reactive repos table: ~13µs/op
-- Render dashboard (KPIs, cards, table, chart, slider): ~54µs/op
+- Render dashboard (KPIs, cards, table, chart, slider): ~43µs/op
 
 Feed LLM-sized chunks for best throughput: byte-at-a-time feeding is
 supported and correct, but re-attempts the partial statement per byte.
