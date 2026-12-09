@@ -46,6 +46,7 @@ func main() {
 		width   = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
 		noColor = flag.Bool("no-color", false, "disable ANSI colors")
 		delay   = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
+		inspect = flag.Bool("inspect", false, "print parse inspection after rendering")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -77,7 +78,7 @@ func main() {
 		if changed := parser.Finish(); len(changed) > 0 {
 			draw(parser, renderer)
 		}
-		os.Exit(summary(parser))
+		exitWithSummary(parser, *inspect)
 	}
 
 	var src []byte
@@ -101,7 +102,7 @@ func main() {
 		parser.Feed(string(src))
 		parser.Finish()
 		fmt.Println(renderer.RenderParser(parser))
-		os.Exit(summary(parser))
+		exitWithSummary(parser, *inspect)
 	}
 
 	// Animated streaming: feed the source in small chunks so component
@@ -124,5 +125,5 @@ func main() {
 	if changed := parser.Finish(); len(changed) > 0 {
 		draw(parser, renderer)
 	}
-	os.Exit(summary(parser))
+	exitWithSummary(parser, *inspect)
 }

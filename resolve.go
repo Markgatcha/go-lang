@@ -15,6 +15,10 @@ import (
 // every expression that reads the variable, mirroring the reactive
 // behavior of the OpenUI reference renderer.
 func (p *Parser) SetVariable(name string, value string) {
+	if p.closed {
+		return
+	}
+	before := p.version
 	if !strings.HasPrefix(name, "$") {
 		name = "$" + name
 	}
@@ -23,6 +27,7 @@ func (p *Parser) SetVariable(name string, value string) {
 	}
 	p.assigns[name] = strVal(value)
 	p.version++
+	p.notifyChange(before)
 }
 
 // State returns a snapshot of current $variable values (scalar text).

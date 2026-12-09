@@ -138,3 +138,52 @@ func TestUnicodeEscape(t *testing.T) {
 		t.Fatalf("unicode escape = %q, want café", got)
 	}
 }
+
+func TestOnChangeKeyedCommitsAndClose(t *testing.T) {
+	var results []ParseResult
+	p := NewParser(WithOnChange(func(r ParseResult) { results = append(results, r) }))
+	p.Feed("$days = \"7\"\nroot = TextContent($days)\n")
+	if len(results) == 0 {
+		t.Fatal("expected change callback after completed statements")
+	}
+	before := len(results)
+	p.Feed("partial = Stack([") // completes nothing: keyed commit must not fire
+	if len(results) != before {
+		t.Fatalf("callback fired for empty commit: %d -> %d", before, len(results))
+	}
+	p.SetVariable("days", "30")
+	if len(results) != before+1 || results[len(results)-1].State["$days"] != "30" {
+		t.Fatalf("state change callback = %+v", results)
+	}
+	p.Close()
+	if !p.Closed() {
+		t.Fatal("Closed() = false after Close")
+	}
+	if got := p.Feed("extra = TextContent(\"x\")\n"); len(got) != 0 {
+		t.Fatalf("Feed after Close returned %v", got)
+	}
+	if len(results) != before+1 {
+		t.Fatal("callback fired after Close")
+	}
+}
+
+func TestAssignmentsIterator(t *testing.T) {
+	p := parseAll(t, "root = Stack([a])\na = TextContent(\"A\")\n")
+	var names []string
+	for name := range p.All() {
+		names = append(names, name)
+		if len(names) == 1 {
+			break
+		}
+	}
+	if len(names) != 1 || names[0] != "root" {
+		t.Fatalf("early-break iteration = %v", names)
+	}
+	count := 0
+	for range p.All() {
+		count++
+	}
+	if count != 2 {
+		t.Fatalf("iterator count = %d, want 2", count)
+	}
+}

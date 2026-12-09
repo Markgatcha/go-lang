@@ -2,6 +2,9 @@ package main
 
 import (
 	"os"
+
+	oui "github.com/Markgatcha/go-lang"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +45,18 @@ func TestResolveWidth(t *testing.T) {
 	for _, c := range cases {
 		if got := resolveWidth(c.flag, c.explicit, c.columns); got != c.want {
 			t.Errorf("resolveWidth(%d, %v, %q) = %d, want %d", c.flag, c.explicit, c.columns, got, c.want)
+		}
+	}
+}
+
+func TestFormatInspect(t *testing.T) {
+	p := oui.NewParser()
+	p.Feed("$days = \"7\"\nroot = TextContent($days)\n")
+	p.Finish()
+	out := formatInspect(p)
+	for _, want := range []string{"statements:", "streaming: false", "state $days = 7", "root:", "TextContent"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("inspect missing %q:\n%s", want, out)
 		}
 	}
 }

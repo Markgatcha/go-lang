@@ -2,6 +2,7 @@ package golang
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"strconv"
 	"strings"
@@ -293,4 +294,48 @@ func quoteLang(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// WithOnChange registers a callback invoked with a ParseResult snapshot
+// whenever completed statements or $variable changes alter the parse.
+// Like the reference runtime's keyed commits, a chunk that completes no
+// statement does not fire the callback. The callback must not call Feed.
+func WithOnChange(fn func(ParseResult)) ParserOption {
+	return func(p *Parser) { p.onChange = fn }
+}
+
+// SetOnChange registers the change callback at runtime.
+func (p *Parser) SetOnChange(fn func(ParseResult)) { p.onChange = fn }
+
+// Close stops the parser: later Feed and SetVariable calls are no-ops, so
+// no further tool calls or change callbacks fire. The last parse remains
+// available through Root and Result. Close is idempotent.
+func (p *Parser) Close() { p.closed = true }
+
+// Closed reports whether Close has been called.
+func (p *Parser) Closed() bool { return p.closed }
+
+func (p *Parser) notifyChange(before int) {
+	if p.closed || p.onChange == nil || p.notifying || p.version == before {
+		return
+	}
+	p.notifying = true
+	defer func() { p.notifying = false }()
+	p.onChange(p.Result())
+}
+
+// All returns an iterator over assignments in declaration order, for use
+// with range-over-func loops:
+//
+//	for name, value := range p.All() { ... }
+func (p *Parser) All() iter.Seq2[string, *Value] {
+	return func(yield func(string, *Value) bool) {
+		for _, name := range p.order {
+			if v, ok := p.assigns[name]; ok {
+				if !yield(name, v) {
+					return
+				}
+			}
+		}
+	}
 }

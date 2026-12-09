@@ -146,6 +146,9 @@ type Parser struct {
 	finished   bool
 	tools      map[string]ToolFunc
 	initial    map[string]*Value
+	onChange   func(ParseResult)
+	closed     bool
+	notifying  bool
 }
 
 // NewParser returns an empty streaming parser.
@@ -161,15 +164,23 @@ func NewParser(opts ...ParserOption) *Parser {
 // statements completed by this chunk.
 func (p *Parser) Feed(chunk string) []string {
 	p.bytes += len(chunk)
+	if p.closed {
+		return nil
+	}
 	p.finished = false
 	p.buf = append(p.buf, chunk...)
-	return p.drain(false)
+	before := p.version
+	changed := p.drain(false)
+	p.notifyChange(before)
+	return changed
 }
 
 // Finish flushes any trailing statement without a final newline.
 func (p *Parser) Finish() []string {
+	before := p.version
 	changed := p.drain(true)
 	p.finished = true
+	p.notifyChange(before)
 	return changed
 }
 

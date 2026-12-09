@@ -1,0 +1,9 @@
+# Conservative lint config: standard Go vet/static checks only.
+# Run locally with: golangci-lint run ./...
+version: "2"
+linters:
+  enable:
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
