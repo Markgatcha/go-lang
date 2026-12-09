@@ -111,7 +111,8 @@ func (r *Renderer) barLines(v *Value, width int) []string {
 	if barArea < 5 {
 		barArea = 5
 	}
-	codes := []string{"38;5;81", "38;5;141", "38;5;204", "38;5;214", "38;5;82", "38;5;255"}
+	// Okabe-Ito palette hues (bright terminal variants), colorblind-safe.
+	codes := []string{"38;5;214", "38;5;81", "38;5;42", "38;5;227", "38;5;31", "38;5;202", "38;5;211"}
 	var lines []string
 	for si, s := range series {
 		if s.name != "" {

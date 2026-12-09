@@ -137,6 +137,8 @@ func arrItems(v *Value) []*Value {
 
 // Parser incrementally parses an OpenUI Lang stream. Feed chunks as they
 // arrive (any split points are fine); call Finish at end of stream.
+// A Parser is not safe for concurrent use; give each goroutine or
+// stream its own Parser (like bytes.Buffer).
 type Parser struct {
 	buf        []byte
 	assigns    map[string]*Value
@@ -447,8 +449,6 @@ func (ep *exprParser) parseStatement() (string, *Value, error) {
 }
 
 func isIdentStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }
-func isIdentPart(r rune) bool  { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
-
 func (ep *exprParser) parseIdent() (string, error) {
 	ep.skipWS()
 	if ep.i >= len(ep.s) {

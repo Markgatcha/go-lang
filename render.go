@@ -1165,11 +1165,7 @@ func (r *Renderer) labelLines(v *Value, width int) []string {
 
 func (r *Renderer) iconTextLines(v *Value, width int) []string {
 	text := strings.TrimSpace(v.Arg(0).Text() + " " + v.Arg(1).Text())
-	var lines []string
-	for _, l := range wrapText(text, width) {
-		lines = append(lines, l)
-	}
-	return lines
+	return wrapText(text, width)
 }
 
 // cellText renders a table cell, showing Tag values as pills.
