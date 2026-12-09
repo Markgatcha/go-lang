@@ -39,14 +39,15 @@ func summary(p *oui.Parser) int {
 
 func main() {
 	var (
-		file    = flag.String("file", "", "OpenUI Lang source file")
-		demo    = flag.String("demo", "", "built-in demo: signup (default) or dashboard")
-		stdin   = flag.Bool("stdin", false, "stream-render from stdin")
-		once    = flag.Bool("once", false, "render one static frame (no animation)")
-		width   = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
-		noColor = flag.Bool("no-color", false, "disable ANSI colors")
-		delay   = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
-		inspect = flag.Bool("inspect", false, "print parse inspection after rendering")
+		file       = flag.String("file", "", "OpenUI Lang source file")
+		demo       = flag.String("demo", "", "built-in demo: signup (default) or dashboard")
+		stdin      = flag.Bool("stdin", false, "stream-render from stdin")
+		once       = flag.Bool("once", false, "render one static frame (no animation)")
+		width      = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
+		noColor    = flag.Bool("no-color", false, "disable ANSI colors")
+		delay      = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
+		inspect    = flag.Bool("inspect", false, "print parse inspection after rendering")
+		colorForce = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -64,7 +65,7 @@ func main() {
 
 	visited := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
-	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor))
+	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce))
 	parser := oui.NewParser()
 
 	if *stdin {

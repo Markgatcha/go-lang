@@ -12,8 +12,13 @@ import (
 
 // colorEnabled reports whether ANSI color should be used, honoring the
 // NO_COLOR convention (any value, including empty, disables color) and
-// TERM=dumb terminals, in addition to the -no-color flag.
-func colorEnabled(noColorFlag bool) bool {
+// TERM=dumb terminals, the -no-color flag disables, and an explicit -color flag overrides
+// the environment (per the NO_COLOR guidance that CLI arguments
+// take precedence over the environment variable).
+func colorEnabled(noColorFlag, forceColor bool) bool {
+	if forceColor {
+		return true
+	}
 	if noColorFlag {
 		return false
 	}

@@ -2,6 +2,7 @@ package golang
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,5 +186,33 @@ func TestAssignmentsIterator(t *testing.T) {
 	}
 	if count != 2 {
 		t.Fatalf("iterator count = %d, want 2", count)
+	}
+}
+
+func TestParseOneShotAndPrompt(t *testing.T) {
+	p := Parse("root = Stack([a])\na = TextContent(\"A\")\n")
+	if p.Root() == nil || p.Root().Str != "Stack" || p.Streaming() {
+		t.Fatalf("one-shot parse = %+v streaming=%v", p.Root(), p.Streaming())
+	}
+	got := SupportedComponents()
+	if !slices.IsSorted(got) {
+		t.Fatalf("SupportedComponents not sorted: %v", got)
+	}
+	for _, want := range []string{"Stack", "Metric", "LineChart", "Table"} {
+		found := false
+		for _, name := range got {
+			if name == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("SupportedComponents missing %q", want)
+		}
+	}
+	prompt := SystemPrompt()
+	for _, want := range []string{"root = Stack", "@Filter", "Metric"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("SystemPrompt missing %q", want)
+		}
 	}
 }

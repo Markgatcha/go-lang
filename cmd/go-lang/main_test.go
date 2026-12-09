@@ -11,19 +11,19 @@ import (
 func TestColorEnabled(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	os.Unsetenv("NO_COLOR")
-	if !colorEnabled(false) {
+	if !colorEnabled(false, false) {
 		t.Error("plain color should be enabled")
 	}
-	if colorEnabled(true) {
+	if colorEnabled(true, false) {
 		t.Error("-no-color flag should disable color")
 	}
 	t.Setenv("NO_COLOR", "")
-	if colorEnabled(false) {
+	if colorEnabled(false, false) {
 		t.Error("NO_COLOR (even empty) should disable color")
 	}
 	os.Unsetenv("NO_COLOR")
 	t.Setenv("TERM", "dumb")
-	if colorEnabled(false) {
+	if colorEnabled(false, false) {
 		t.Error("TERM=dumb should disable color")
 	}
 }
@@ -58,5 +58,13 @@ func TestFormatInspect(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("inspect missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestColorForceOverridesEnvironment(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("TERM", "dumb")
+	if !colorEnabled(false, true) {
+		t.Error("explicit -color should override NO_COLOR and TERM=dumb")
 	}
 }

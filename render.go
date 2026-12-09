@@ -205,7 +205,7 @@ func (r *Renderer) render(v *Value, width int) []string {
 		for _, k := range v.ObjKeys {
 			child := r.render(v.Obj[k], width-2)
 			lines = append(lines, truncVis(k+": "+firstLine(child), width))
-			for _, cl := range child[1:] {
+			for _, cl := range child[min(1, len(child)):] {
 				lines = append(lines, truncVis("  "+cl, width))
 			}
 		}
@@ -881,7 +881,7 @@ func (r *Renderer) tagLine(v *Value, width int) string {
 		label = "Tag"
 	}
 	variant := "neutral"
-	for _, a := range v.Arr[1:] {
+	for _, a := range v.Arr[min(1, len(v.Arr)):] {
 		switch a.Text() {
 		case "danger", "success", "warning", "info", "neutral", "primary":
 			variant = a.Text()

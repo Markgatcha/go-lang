@@ -10,7 +10,10 @@
 // package parses the stream incrementally (partial lines and split tokens
 // are buffered), resolves references (including forward references), and
 // renders the component tree as terminal UI. The parser core is renderer
-// agnostic, so the same AST can later target other surfaces.
+// agnostic, so the same AST can later target other surfaces. The public API mirrors the reference Renderer:
+// functional options, tool providers for Query/Mutation, initial
+// $state, keyed change callbacks, parse snapshots, collected actions,
+// incremental MergeStatements, and the 1.0 message protocol.
 package golang
 
 import (

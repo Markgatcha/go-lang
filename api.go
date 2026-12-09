@@ -339,3 +339,45 @@ func (p *Parser) All() iter.Seq2[string, *Value] {
 		}
 	}
 }
+
+// Parse is the one-shot convenience form of NewParser: it creates a
+// parser, feeds the whole program, and finishes the stream. Use Feed on
+// a Parser directly for live LLM streaming.
+func Parse(text string, opts ...ParserOption) *Parser {
+	p := NewParser(opts...)
+	p.Feed(text)
+	p.Finish()
+	return p
+}
+
+// supportedComponents lists every component the terminal renderer handles
+// explicitly (rather than via the generic fallback), in sorted order.
+var supportedComponents = []string{
+	"BarChart", "Button", "Buttons", "Callout", "Card", "CardHeader",
+	"CheckBoxGroup", "CheckBoxItem", "CodeBlock", "Col", "Divider",
+	"Form", "FormControl", "IconText", "Image", "InlineHeader", "Input",
+	"Label", "LineChart", "ListBlock", "ListItem", "Metric", "Modal",
+	"RadioGroup", "RadioItem", "SelectItem", "Separator", "Skeleton",
+	"Slider", "Spacer", "Stack", "Steps", "SwitchGroup", "SwitchItem",
+	"TabItem", "Table", "Tabs", "Tag", "TextContent",
+}
+
+// SupportedComponents returns the sorted names of components with
+// dedicated terminal renderings. Unknown components still render via a
+// generic fallback, so prompts may use them, with less fidelity.
+func SupportedComponents() []string {
+	return append([]string(nil), supportedComponents...)
+}
+
+// SystemPrompt returns a system prompt for an LLM that teaches the
+// supported subset of OpenUI Lang, mirroring prompt generation from a
+// library spec in @openuidev/lang-core.
+func SystemPrompt() string {
+	return "Respond with an OpenUI Lang program only, no prose.\n" +
+		"Rules:\n" +
+		"- One statement per line: name = Expression. Start with root = Stack([...]) (or Card([...])).\n" +
+		"- Forward references are allowed; arguments are positional.\n" +
+		"- Use $variables for reactive state (for example $days = \"7\"), @Filter/@Sort/@Count builtins for data, and Query(\"name\", args, fallback) for data sources.\n" +
+		"- Unknown components render generically; prefer supported ones.\n" +
+		"Supported components: " + strings.Join(SupportedComponents(), ", ") + ".\n"
+}
