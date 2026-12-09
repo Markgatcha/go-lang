@@ -246,3 +246,30 @@ func TestFeedBytesAndRenderTo(t *testing.T) {
 		t.Errorf("missing truncation summary:\n%s", out)
 	}
 }
+
+func TestComponentGroupsMatchSupported(t *testing.T) {
+	supported := map[string]bool{}
+	for _, name := range SupportedComponents() {
+		supported[name] = true
+	}
+	grouped := map[string]bool{}
+	for _, g := range componentGroups {
+		for _, name := range g.Components {
+			if grouped[name] {
+				t.Errorf("component %q in two groups", name)
+			}
+			grouped[name] = true
+		}
+	}
+	if len(grouped) != len(supported) {
+		t.Fatalf("groups cover %d components, SupportedComponents lists %d", len(grouped), len(supported))
+	}
+	for name := range supported {
+		if !grouped[name] {
+			t.Errorf("supported component %q missing from groups", name)
+		}
+	}
+	if prompt := SystemPrompt(); !strings.Contains(prompt, "- Forms:") || !strings.Contains(prompt, "Select") {
+		t.Errorf("grouped prompt missing Forms section:\n%s", prompt)
+	}
+}

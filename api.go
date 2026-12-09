@@ -398,7 +398,7 @@ var supportedComponents = []string{
 	"CheckBoxGroup", "CheckBoxItem", "CodeBlock", "Col", "Divider",
 	"Form", "FormControl", "IconText", "Image", "InlineHeader", "Input",
 	"Label", "LineChart", "ListBlock", "ListItem", "Metric", "Modal",
-	"RadioGroup", "RadioItem", "SelectItem", "Separator", "Series", "Skeleton",
+	"RadioGroup", "RadioItem", "Select", "SelectItem", "Separator", "Series", "Skeleton",
 	"Slider", "Spacer", "Stack", "Steps", "SwitchGroup", "SwitchItem",
 	"TabItem", "Table", "Tabs", "Tag", "TextArea", "TextContent",
 }
@@ -420,7 +420,31 @@ func SystemPrompt() string {
 		"- Forward references are allowed; arguments are positional.\n" +
 		"- Use $variables for reactive state (for example $days = \"7\"), @Filter/@Sort/@Count builtins for data, and Query(\"name\", args, fallback) for data sources.\n" +
 		"- Unknown components render generically; prefer supported ones.\n" +
-		"Supported components: " + strings.Join(SupportedComponents(), ", ") + ".\n" +
+		"Supported components by group:\n" + groupedComponents() + "\n" +
 		"Key signatures: Stack(children, direction?, gap?) | Card(children, variant?, direction?, gap?) | Table([Col(label, data, type?)]) | BarChart(labels, series, variant?) | Metric(label, value, trend?) | Input(name, placeholder?, type?, rules?, value?) | Select(name, items, placeholder?, rules?, value?) | TextArea(name, placeholder?, rows?, rules?, value?).\n" +
 		"Series items for charts: Series(name, data), plain arrays, or {label, data} objects.\n"
+}
+
+// componentGroups mirrors the componentGroups concept in OpenUI's
+// createLibrary: grouping components in the generated prompt helps the
+// model locate relevant components quickly.
+var componentGroups = []struct {
+	Name       string
+	Components []string
+}{
+	{"Layout", []string{"Stack", "Card", "CardHeader", "Modal", "Divider", "Separator", "Spacer"}},
+	{"Text", []string{"TextContent", "Label", "IconText", "InlineHeader", "CodeBlock"}},
+	{"Forms", []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons"}},
+	{"Data", []string{"Table", "Col", "BarChart", "LineChart", "Series", "Metric"}},
+	{"Feedback", []string{"Callout", "Tag", "Skeleton"}},
+	{"Media and lists", []string{"Image", "ListBlock", "ListItem", "Steps"}},
+	{"Navigation", []string{"Tabs", "TabItem"}},
+}
+
+func groupedComponents() string {
+	var b strings.Builder
+	for _, g := range componentGroups {
+		b.WriteString("- " + g.Name + ": " + strings.Join(g.Components, ", ") + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
