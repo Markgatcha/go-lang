@@ -50,6 +50,16 @@ On Windows PowerShell, replace the last line with
 The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
 `COLUMNS` when `-width` is not given. Run `go run ./cmd/go-lang -h` for flags.
 
+## Why Lang
+
+OpenUI Lang is line-oriented, token-efficient, and streaming-first
+(by design; see the benchmarks link below): a model emits one
+statement per line and renderers draw each component the moment its
+line completes. Go Lang is built for exactly that flow - incremental
+parsing with a boundary prescan, reactive $state without another
+model call, and incremental merges so follow-up turns send patches,
+not whole programs.
+
 ## Features
 
 | Area | Components |
