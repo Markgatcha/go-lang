@@ -357,9 +357,9 @@ var supportedComponents = []string{
 	"CheckBoxGroup", "CheckBoxItem", "CodeBlock", "Col", "Divider",
 	"Form", "FormControl", "IconText", "Image", "InlineHeader", "Input",
 	"Label", "LineChart", "ListBlock", "ListItem", "Metric", "Modal",
-	"RadioGroup", "RadioItem", "SelectItem", "Separator", "Skeleton",
+	"RadioGroup", "RadioItem", "SelectItem", "Separator", "Series", "Skeleton",
 	"Slider", "Spacer", "Stack", "Steps", "SwitchGroup", "SwitchItem",
-	"TabItem", "Table", "Tabs", "Tag", "TextContent",
+	"TabItem", "Table", "Tabs", "Tag", "TextArea", "TextContent",
 }
 
 // SupportedComponents returns the sorted names of components with
@@ -379,5 +379,7 @@ func SystemPrompt() string {
 		"- Forward references are allowed; arguments are positional.\n" +
 		"- Use $variables for reactive state (for example $days = \"7\"), @Filter/@Sort/@Count builtins for data, and Query(\"name\", args, fallback) for data sources.\n" +
 		"- Unknown components render generically; prefer supported ones.\n" +
-		"Supported components: " + strings.Join(SupportedComponents(), ", ") + ".\n"
+		"Supported components: " + strings.Join(SupportedComponents(), ", ") + ".\n" +
+		"Key signatures: Stack(children, direction?, gap?) | Card(children, variant?, direction?, gap?) | Table([Col(label, data, type?)]) | BarChart(labels, series, variant?) | Metric(label, value, trend?) | Input(name, placeholder?, type?, rules?, value?) | Select(name, items, placeholder?, rules?, value?) | TextArea(name, placeholder?, rows?, rules?, value?).\n" +
+		"Series items for charts: Series(name, data), plain arrays, or {label, data} objects.\n"
 }

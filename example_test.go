@@ -25,3 +25,11 @@ func ExampleMergeStatements() {
 	// a = TextContent("A")
 	// b = TextContent("B")
 }
+
+func ExampleParser_FeedBytes() {
+	p := golang.NewParser()
+	p.FeedBytes([]byte("root = TextContent(\"hi\")\n"))
+	p.Finish()
+	fmt.Println(golang.NewRenderer(40, false).RenderParser(p))
+	// Output: hi
+}

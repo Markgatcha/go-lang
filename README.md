@@ -104,6 +104,21 @@ events := golang.Actions(parser.Root()) // @ToAssistant/@Set/... for your host
 result := parser.Result()               // root, state, errors, streaming flag
 ```
 
+## API at a glance
+
+| Symbol | Purpose |
+| --- | --- |
+| `Parse` / `NewParser(opts...)` | One-shot or streaming parser (options: tools, initial state, on-change) |
+| `Feed` / `FeedBytes` / `Finish` / `Close` | Stream lifecycle |
+| `SetVariable` / `State` | Reactive $state |
+| `Result` / `Streaming` | Parse snapshots (root, errors, streaming flag) |
+| `Actions` | Collect @ToAssistant/@Set/... for your host |
+| `MergeStatements` | Incremental patch merging by statement name |
+| `ParseMessage` / `NewParserFromMessage` | OpenUI 1.0 stored-message protocol |
+| `SupportedComponents` / `SystemPrompt` | Library spec and prompt generation |
+| `NewRenderer(w, color, opts...)` / `RenderTo` | Terminal rendering (WithMaxLines truncates) |
+| `p.All()` | Range-over-func iterator over assignments |
+
 ## How it works
 
 ```text
@@ -120,10 +135,12 @@ stream chunks -> Parser -> Resolver -> Renderer -> terminal
 
 Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-- Feed whole signup example: ~30µs/op
-- Render signup: ~11µs/op, 81 allocs/op
-- Render reactive repos table: ~11µs/op
-- Render dashboard (KPIs, cards, table, chart, slider): ~55µs/op
+- Feed whole signup example: ~36µs/op
+- Feed byte-by-byte (worst case): ~186µs/op, 261 allocs/op - a
+  zero-allocation boundary prescan skips parse attempts on partial
+  statements, vs ~715µs/op and 8,286 allocs/op before it
+- Render signup / reactive repos table: ~13µs/op
+- Render dashboard (KPIs, cards, table, chart, slider): ~54µs/op
 
 Feed LLM-sized chunks for best throughput: byte-at-a-time feeding is
 supported and correct, but re-attempts the partial statement per byte.

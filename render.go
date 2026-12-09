@@ -378,6 +378,10 @@ func (r *Renderer) renderCall(v *Value, width int) []string {
 		return r.iconTextLines(v, width)
 	case "InlineHeader":
 		return r.render(&Value{Kind: KindCall, Str: "TextContent", Arr: []*Value{v.Arg(0), strVal("large")}}, width)
+	case "TextArea":
+		return r.textAreaLines(v, width)
+	case "Series":
+		return r.seriesLines(v, width)
 	default:
 		if strings.HasPrefix(v.Str, "@") {
 			label := strings.TrimPrefix(v.Str, "@") + ": " + v.Arg(0).Text()
@@ -1164,6 +1168,15 @@ func (r *Renderer) labelLines(v *Value, width int) []string {
 }
 
 func (r *Renderer) iconTextLines(v *Value, width int) []string {
+	// IconText(icon, tone?, size?, title, subtitle?, ...) in the library;
+	// short signatures fall back to joining the first two text args.
+	if len(v.Arr) >= 4 && v.Arg(3) != nil && v.Arg(3).Kind == KindString {
+		text := v.Arg(3).Str
+		if sub := v.Arg(4); sub != nil && sub.Kind == KindString && sub.Str != "" {
+			text += " — " + sub.Str
+		}
+		return wrapText(text, width)
+	}
 	text := strings.TrimSpace(v.Arg(0).Text() + " " + v.Arg(1).Text())
 	return wrapText(text, width)
 }
@@ -1186,4 +1199,41 @@ func fitVis(s string, width int) string {
 		return s + strings.Repeat(" ", width-n)
 	}
 	return truncVis(s, width)
+}
+
+func (r *Renderer) textAreaLines(v *Value, width int) []string {
+	rows := 3
+	if n := v.Arg(2); n != nil && n.Kind == KindNumber {
+		rows = int(n.Num)
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	if rows > 8 {
+		rows = 8
+	}
+	display := ""
+	placeholder := false
+	if val := v.Arg(4); val != nil && val.Kind == KindString && val.Str != "" {
+		display = val.Str
+	} else if ph := v.Arg(1).Text(); ph != "" {
+		display = ph
+		placeholder = true
+	} else {
+		display = "textarea"
+		placeholder = true
+	}
+	lines := []string{r.fieldLine(display, width, placeholder)}
+	for i := 1; i < rows; i++ {
+		lines = append(lines, r.fieldLine("", width, false))
+	}
+	return lines
+}
+
+func (r *Renderer) seriesLines(v *Value, width int) []string {
+	synth := &Value{Kind: KindCall, Str: "BarChart", Arr: []*Value{
+		{Kind: KindArray},
+		{Kind: KindArray, Arr: []*Value{v}},
+	}}
+	return r.barLines(synth, width)
 }

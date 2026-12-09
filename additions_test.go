@@ -71,3 +71,24 @@ func TestImageCodeListSkeletonSeparator(t *testing.T) {
 		t.Errorf("separator:\n%s", out)
 	}
 }
+
+func TestTextAreaAndSeriesAndIconText(t *testing.T) {
+	out := parseRender(t, "root = TextArea(\"msg\", \"Tell us more...\", 3, {required: true})\n")
+	if !strings.Contains(out, "Tell us more...") {
+		t.Errorf("textarea:\n%s", out)
+	}
+	if n := len(strings.Split(strings.TrimRight(out, "\n"), "\n")); n != 3 {
+		t.Errorf("textarea rows = %d, want 3:\n%s", n, out)
+	}
+	out = parseRender(t, "root = Series(\"Product A\", [120, 150])\n")
+	if !strings.Contains(out, "Product A") {
+		t.Errorf("series:\n%s", out)
+	}
+	out = parseRender(t, "root = IconText(icon, \"neutral\", \"m\", \"Revenue\", \"Month to date\", false, \"horizontal\")\nicon = Icon(\"circle-dollar-sign\", \"finance\")\n")
+	if !strings.Contains(out, "Revenue") || !strings.Contains(out, "Month to date") {
+		t.Errorf("icontext:\n%s", out)
+	}
+	if prompt := SystemPrompt(); !strings.Contains(prompt, "TextArea(") {
+		t.Errorf("system prompt missing TextArea signature")
+	}
+}
