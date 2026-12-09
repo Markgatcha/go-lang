@@ -1,3 +1,3 @@
-module github.com/markiegatcha2/go-lang
+module github.com/Markgatcha/go-lang
 
 go 1.27

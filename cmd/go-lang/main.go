@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	oui "github.com/markiegatcha2/go-lang"
+	oui "github.com/Markgatcha/go-lang"
 )
 
 func draw(p *oui.Parser, r *oui.Renderer) {
@@ -47,6 +47,18 @@ func main() {
 		noColor = flag.Bool("no-color", false, "disable ANSI colors")
 		delay   = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
 	)
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprintf(out, "go-lang - render streaming OpenUI Lang as terminal UI\n\n")
+		fmt.Fprintf(out, "Usage:\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang [flags]\n\n")
+		fmt.Fprintf(out, "Examples:\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo repos -width 96\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -file examples/dashboard.lang -once\n")
+		fmt.Fprintf(out, "  cat examples/signup.lang | go run ./cmd/go-lang -stdin\n\n")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	visited := map[string]bool{}

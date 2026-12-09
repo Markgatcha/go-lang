@@ -1,156 +1,133 @@
-# Go Lang - an OpenUI renderer for Go
+# Go Lang - an OpenUI renderer for Go terminals
 
 Go Lang makes OpenUI render somewhere it does not run yet: your terminal.
 
-It reads a streaming OpenUI Lang program (the line-oriented expression
-language an LLM emits, for example root = Stack([title, form])), builds the
-component tree statement by statement as the stream arrives, and draws it
-as native terminal UI - cards, forms, inputs, selects, buttons, tabs,
-tables, and bar charts - updating live while the answer is still streaming.
+It reads a streaming OpenUI Lang program (the line-oriented language an
+LLM emits), builds the component tree statement by statement as the stream
+arrives, and draws it as native terminal UI - cards, forms, KPIs, tables,
+charts, tabs, and buttons - updating live while the answer streams.
 
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
 ## Quickstart
 
-You need Go 1.27 or newer (the current stable Go line). There are no other dependencies.
+You need Go 1.27 or newer. There are no other dependencies.
 
-The demo honors NO_COLOR and TERM=dumb, and auto-detects its width
-from COLUMNS when -width is not given.
+```bash
+go run ./cmd/go-lang
+```
 
-    # animated streaming demo: a sign-up form appears line by line
-    go run ./cmd/go-lang
+That plays a sign-up form streaming in line by line. More demos:
 
-    # dashboard demo with tabs, a table, and a bar chart
-    go run ./cmd/go-lang -demo dashboard
+```bash
+go run ./cmd/go-lang -demo dashboard   # KPIs, tabs, table, bar chart, slider
+go run ./cmd/go-lang -demo repos       # reactive $variables + @Filter/@Sort table
+go run ./cmd/go-lang -once -file examples/dashboard.lang
+cat examples/signup.lang | go run ./cmd/go-lang -stdin
+```
 
-    # reactive pattern from the OpenUI docs: $variables, Query fallback,
-    # @Filter/@Sort/@Count, ternary empty state, sorted table
-    go run ./cmd/go-lang -demo repos
+On Windows PowerShell, replace the last line with
+`Get-Content examples/signup.lang | go run ./cmd/go-lang -stdin`.
 
-    # render a file once (static frame)
-    go run ./cmd/go-lang -once -file examples/dashboard.lang
+The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
+`COLUMNS` when `-width` is not given. Run `go run ./cmd/go-lang -h` for flags.
 
-    # render a live stream from stdin, line by line as it arrives
-    go run ./cmd/go-lang -stdin -width 96
+## Features
 
-Build a binary:
+| Area | Components |
+| --- | --- |
+| Layout | `Stack`, `Card`, `CardHeader`, `Modal`, `Divider`/`Separator`, `Spacer` |
+| Text | `TextContent`, `Label`, `IconText`, `InlineHeader`, `CodeBlock` |
+| Forms | `Form`, `FormControl`, `Input`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows) |
+| Data | `Table`/`Col`, `BarChart`, `LineChart`, `Metric` |
+| Feedback | `Callout`, `Tag`, `Skeleton` |
+| Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
+| Media & lists | `Image`, `ListBlock`/`ListItem`, `Steps` |
 
-    go build -o go-lang ./cmd/go-lang
+Language support:
+
+- Reactive state: `$variables` with declared defaults, read anywhere
+  (`"Showing " + $days + " days"`). `Parser.SetVariable` re-evaluates
+  every reader, like the reference renderer's two-way binding.
+- Expressions: operators (`+ - * / % == != < <= > >= && || !`),
+  ternaries, member access (`sorted.name` plucks a column), indexing.
+- Builtins: `@Count @Sum @Avg @Min @Max @First @Last @Filter @Sort
+  @Round @Abs @Floor @Ceil @Each`, evaluated at render time.
+- `Query(...)`/`Mutation(...)` evaluate to their declared fallback
+  unless a tool provider is registered (see Library usage).
+- Streaming: feed any chunk sizes; partial statements buffer, and
+  unresolved references inside arrays are omitted while streaming
+  (per the OpenUI Lang spec).
+
+## Library usage
+
+```go
+import golang "github.com/Markgatcha/go-lang"
+
+p := golang.NewParser(
+    golang.WithInitialState(map[string]string{"days": "30"}),
+    golang.WithTool("get_rows", func(name string, args *golang.Value) *golang.Value {
+        // return live rows; falls back to the declared fallback when absent
+        return args
+    }),
+)
+for each chunk from your LLM stream {
+    p.Feed(chunk)
+    frame := golang.NewRenderer(80, true).RenderParser(p)
+    print(frame)
+}
+p.Finish()
+p.SetVariable("days", "90") // user picked 90 days: every reader updates
+
+merged := golang.MergeStatements(previousProgram, patchProgram)
+msg := golang.ParseMessage(storedMessage) // OpenUI 1.0 message protocol
+parser := golang.NewParserFromMessage(storedMessage)
+events := golang.Actions(parser.Root()) // @ToAssistant/@Set/... for your host
+result := parser.Result()               // root, state, errors, streaming flag
+```
 
 ## How it works
 
-1. Stream parser (lang.go)
-   - Incremental: feed any chunk sizes, including one byte at a time.
-     Partial lines and split tokens are buffered until complete.
-   - Statements are name = Expression. Expressions cover component
-     calls, strings, numbers, booleans, null, arrays, objects,
-     references, and actions such as @ToAssistant("...").
-   - Forward references are allowed; references resolve against all
-     assignments received so far. While streaming, unresolved
-     references inside arrays are omitted (per the OpenUI Lang spec)
-     instead of showing placeholder noise; missing direct values
-     render empty.
-   - Reactive state: a statement whose name starts with $ declares a
-     variable with a default (for example $days = "7"). Any expression
-     can read it, and Parser.SetVariable re-evaluates every reader,
-     mirroring the reference renderer's two-way input binding.
-   - Expressions: operators (+, -, *, /, %, ==, !=, <, <=, >, >=, &&,
-     ||, !), ternaries (cond ? a : b), member access (sorted.name
-     plucks a column), and indexing (rows[0]) are evaluated at render
-     time, including string concatenation ("Showing " + $days).
-   - Builtins: @Count, @Sum, @Avg, @Min, @Max, @First, @Last, @Filter,
-     @Sort, @Round, @Abs, @Floor, @Ceil, and @Each (row templates such
-     as @Each(rows, "t", Tag(t.priority, ...))) run at render time.
-     Query(...) and Mutation(...) evaluate to their declared fallback
-     when no host tool provider is configured, so data-driven patterns
-     render out of the box.
-   - Reliability: a malformed line is recorded and skipped, so one bad
-     statement never blocks the rest of the stream.
-
-2. Resolver (lang.go)
-   - Deep-resolves the root expression (the root assignment, or the
-     first component-calling statement) into a plain component tree.
-   - Reference cycles are cut at a depth limit.
-
-3. Terminal renderer (render.go)
-   - Stack and Card handle vertical and horizontal layout with gaps.
-   - TextContent wraps text with size styles (small, large, heavy).
-   - Form and FormControl render labels, hints, and fields.
-   - Input renders an editable-looking field (passwords are masked);
-     Select renders a dropdown field plus its options.
-   - Button and Buttons render focusable buttons in a row or column;
-     the first button is shown focused.
-   - Tabs render a trigger bar with the first tab active.
-   - Table renders Col(label, data, type) columns with numeric
-     right-alignment (row-major arrays are also accepted).
-   - BarChart renders scaled bar rows from labels plus a number array,
-     per-series arrays, or {label, data} objects.
-   - CardHeader (title + subtitle), Metric (KPI value, label, and trend),
-     Callout (info/success/warning/error), Tag pills, and Modal
-     (renders only when its visibility argument is truthy).
-   - LineChart plots series as an ASCII line plot with axis labels;
-     BarChart renders scaled bars. Both accept a plain number array,
-     per-series arrays, or {label, data} objects.
-   - Slider, CheckBoxGroup, RadioGroup, and SwitchGroup (with
-     CheckBoxItem/RadioItem/SwitchItem rows) render selected state.
-   - Image, CodeBlock, ListBlock/ListItem, Steps, Skeleton loading
-     bars, Label, IconText, and InlineHeader.
-   - Divider and Separator render a rule; Spacer renders blank space.
-   - Unknown components fall back to a labelled generic rendering of
-     their arguments, so new Lang components degrade gracefully.
-
-The parser core is renderer-agnostic: the same resolved tree can later
-target other surfaces (for example Unity UI Toolkit in C#, or HTML).
-
-## Library use
-
-    import oui "github.com/markiegatcha2/go-lang"
-
-    p := oui.NewParser()
-    p.Feed(chunk)              // call as stream chunks arrive
-    frame := oui.NewRenderer(80, true).RenderParser(p)
-    p.SetVariable("days", "30")    // re-evaluates every $days reader
+```text
+stream chunks -> Parser -> Resolver -> Renderer -> terminal
+                 |            |           |
+                 |            |           +- Stack/Card layout, widgets, ANSI color
+                 |            |              (single-scan width fitting, cached tree)
+                 |            +- refs + $state + builtins + tools
+                 |               (re-resolves only when statements change)
+                 +- byte buffer, incremental statements, error recovery
+```
 
 ## Performance
 
-Rendering stays fast while a stream is live: the parser caches the
-resolved tree per assignment version (a frame only re-resolves when a
-new statement lands), visible-width measurement scans bytes instead of
-decoding runes, and word wrap avoids repeated rune conversions.
-Checked-in benchmarks guard the hot paths:
+Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-    go test -bench . -run '^
+- Feed whole signup example: ~30µs/op
+- Render signup: ~11µs/op, 81 allocs/op
+- Render reactive repos table: ~11µs/op
+- Render dashboard (KPIs, cards, table, chart, slider): ~55µs/op
 
-    go test ./...
-    go vet ./...
-    go run ./cmd/go-lang -demo dashboard -no-color
-
-## Roadmap
-
-- Raw-terminal interaction: arrow-key focus movement, typing into
-  Input and Select fields, Enter on buttons dispatching @ToAssistant.
-- Scrolling for content taller than the terminal, and mouse support.
-- A second target using the same AST (HTML export; Unity C# port).
-- Host tool providers for Query/Mutation (today they render their fallback).
-
-## Links
-
-- OpenUI Lang syntax: https://www.openui.com/docs/openui-lang/syntax
-- OpenUI: https://www.openui.com
-- Burn The Chat: https://www.burnthechat.com
-
+Feed LLM-sized chunks for best throughput: byte-at-a-time feeding is
+supported and correct, but re-attempts the partial statement per byte.
 
 ## Development
 
-    go test ./...
-    go vet ./...
-    go run ./cmd/go-lang -demo dashboard -no-color
+```bash
+gofmt -w .
+go vet ./...
+go test ./...                                    # unit tests + runnable examples
+go test -run BENCHNONE -bench . -benchmem -benchtime 200x .
+```
+
+CI runs format/vet/test on Linux and Windows (see `.github/workflows/ci.yml`).
+See `CONTRIBUTING.md` before sending changes.
 
 ## Roadmap
 
-- Raw-terminal interaction: arrow-key focus movement, typing into
-  Input and Select fields, Enter on buttons dispatching @ToAssistant.
+- Raw-terminal interaction: arrow-key focus, typing into fields, Enter
+  dispatching `@ToAssistant`/`@Set` (the `Actions` API is ready for hosts).
 - Scrolling for content taller than the terminal, and mouse support.
+- Host tool providers beyond fallbacks, plus more LibrarySpec components.
 - A second target using the same AST (HTML export; Unity C# port).
 
 ## Links
@@ -158,3 +135,7 @@ Checked-in benchmarks guard the hot paths:
 - OpenUI Lang syntax: https://www.openui.com/docs/openui-lang/syntax
 - OpenUI: https://www.openui.com
 - Burn The Chat: https://www.burnthechat.com
+
+## License
+
+MIT - see `LICENSE`.

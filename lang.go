@@ -14,11 +14,10 @@
 package golang
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -136,7 +135,7 @@ func arrItems(v *Value) []*Value {
 // Parser incrementally parses an OpenUI Lang stream. Feed chunks as they
 // arrive (any split points are fine); call Finish at end of stream.
 type Parser struct {
-	buf        string
+	buf        []byte
 	assigns    map[string]*Value
 	order      []string
 	errs       []string
@@ -144,24 +143,34 @@ type Parser struct {
 	version    int
 	cachedRoot *Value
 	cachedVer  int
+	finished   bool
+	tools      map[string]ToolFunc
+	initial    map[string]*Value
 }
 
 // NewParser returns an empty streaming parser.
-func NewParser() *Parser {
-	return &Parser{assigns: map[string]*Value{}}
+func NewParser(opts ...ParserOption) *Parser {
+	p := &Parser{assigns: map[string]*Value{}}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
 }
 
 // Feed consumes one chunk of the stream and returns the names of
 // statements completed by this chunk.
 func (p *Parser) Feed(chunk string) []string {
 	p.bytes += len(chunk)
-	p.buf += chunk
+	p.finished = false
+	p.buf = append(p.buf, chunk...)
 	return p.drain(false)
 }
 
 // Finish flushes any trailing statement without a final newline.
 func (p *Parser) Finish() []string {
-	return p.drain(true)
+	changed := p.drain(true)
+	p.finished = true
+	return changed
 }
 
 // Assignments returns the current name → expression map.
@@ -208,10 +217,10 @@ func (p *Parser) Root() *Value {
 // Resolve deep-resolves references in v against current assignments.
 // Missing references become __missing__ calls; reference cycles are cut.
 func (p *Parser) Resolve(v *Value) *Value {
-	return resolve(v, p.assigns, nil, 0)
+	return resolve(v, p.assigns, nil, p.tools, 0)
 }
 
-func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, depth int) *Value {
+func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, tools map[string]ToolFunc, depth int) *Value {
 	if v == nil {
 		return nil
 	}
@@ -222,11 +231,11 @@ func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, de
 	case KindRef:
 		if bindings != nil {
 			if t, ok := bindings[v.Str]; ok {
-				return resolve(t, assigns, bindings, depth+1)
+				return resolve(t, assigns, bindings, tools, depth+1)
 			}
 		}
 		if t, ok := assigns[v.Str]; ok {
-			return resolve(t, assigns, bindings, depth+1)
+			return resolve(t, assigns, bindings, tools, depth+1)
 		}
 		return &Value{Kind: KindCall, Str: "__missing__", Arr: []*Value{strVal(v.Str)}}
 	case KindArray:
@@ -237,7 +246,7 @@ func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, de
 			if e != nil && e.Kind == KindRef && !refDefined(e.Str, assigns, bindings) {
 				continue
 			}
-			r := resolve(e, assigns, bindings, depth+1)
+			r := resolve(e, assigns, bindings, tools, depth+1)
 			if r != nil && r.Kind == KindNull {
 				continue
 			}
@@ -247,19 +256,19 @@ func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, de
 	case KindObject:
 		out := &Value{Kind: KindObject, Obj: map[string]*Value{}, ObjKeys: slices.Clone(v.ObjKeys)}
 		for _, k := range v.ObjKeys {
-			out.Obj[k] = resolve(v.Obj[k], assigns, bindings, depth+1)
+			out.Obj[k] = resolve(v.Obj[k], assigns, bindings, tools, depth+1)
 		}
 		return out
 	case KindMember:
-		return memberOf(resolve(v.Left, assigns, bindings, depth+1), v.Str)
+		return memberOf(resolve(v.Left, assigns, bindings, tools, depth+1), v.Str)
 	case KindIndex:
-		target := resolve(v.Left, assigns, bindings, depth+1)
-		idx := resolve(v.Right, assigns, bindings, depth+1)
+		target := resolve(v.Left, assigns, bindings, tools, depth+1)
+		idx := resolve(v.Right, assigns, bindings, tools, depth+1)
 		return indexOf(target, idx)
 	case KindBinary:
-		return evalBinary(v, assigns, bindings, depth)
+		return evalBinary(v, assigns, bindings, tools, depth)
 	case KindUnary:
-		operand := resolve(v.Left, assigns, bindings, depth+1)
+		operand := resolve(v.Left, assigns, bindings, tools, depth+1)
 		if v.Str == "!" {
 			return &Value{Kind: KindBool, Bool: !truthy(operand)}
 		}
@@ -268,15 +277,15 @@ func resolve(v *Value, assigns map[string]*Value, bindings map[string]*Value, de
 		}
 		return strVal("")
 	case KindTernary:
-		if truthy(resolve(v.Cond, assigns, bindings, depth+1)) {
-			return resolve(v.Then, assigns, bindings, depth+1)
+		if truthy(resolve(v.Cond, assigns, bindings, tools, depth+1)) {
+			return resolve(v.Then, assigns, bindings, tools, depth+1)
 		}
 		if v.Else == nil {
 			return &Value{Kind: KindNull}
 		}
-		return resolve(v.Else, assigns, bindings, depth+1)
+		return resolve(v.Else, assigns, bindings, tools, depth+1)
 	case KindCall:
-		return resolveCall(v, assigns, bindings, depth)
+		return resolveCall(v, assigns, bindings, tools, depth)
 	default:
 		return v
 	}
@@ -292,7 +301,7 @@ type parseErr struct {
 func (e *parseErr) Error() string { return e.msg }
 
 type exprParser struct {
-	s     string
+	s     []byte
 	i     int
 	final bool
 }
@@ -302,12 +311,12 @@ func (p *Parser) drain(final bool) []string {
 	for {
 		start := skipSpaceAndComments(p.buf, 0)
 		rest := p.buf[start:]
-		if strings.TrimSpace(rest) == "" {
+		if len(bytes.TrimSpace(rest)) == 0 {
 			if !final {
-				p.buf = ""
+				p.buf = p.buf[:0]
 				return changed
 			}
-			p.buf = ""
+			p.buf = p.buf[:0]
 			return changed
 		}
 		ep := &exprParser{s: rest, final: final}
@@ -318,26 +327,39 @@ func (p *Parser) drain(final bool) []string {
 				p.buf = rest
 				return changed
 			}
-			p.errs = append(p.errs, fmt.Sprintf("%s: %s", strings.SplitN(rest, "\n", 2)[0], perr.Error()))
+			preview := rest
+			if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+				preview = rest[:nl]
+			}
+			p.errs = append(p.errs, fmt.Sprintf("%s: %s", string(preview), perr.Error()))
 			// Drop the offending line and keep going (streaming reliability).
-			if idx := strings.Index(rest, "\n"); idx >= 0 {
+			if idx := bytes.IndexByte(rest, '\n'); idx >= 0 {
 				p.buf = rest[idx+1:]
 				continue
 			}
-			p.buf = ""
+			p.buf = p.buf[:0]
 			return changed
 		}
 		if _, existed := p.assigns[name]; !existed {
 			p.order = append(p.order, name)
 		}
+		if strings.HasPrefix(name, "$") {
+			if iv, ok := p.initial[name]; ok {
+				val = iv
+			}
+		}
 		p.assigns[name] = val
 		p.version++
 		changed = append(changed, name)
-		p.buf = rest[ep.i:]
+		if start+ep.i > 4096 {
+			p.buf = append([]byte(nil), p.buf[start+ep.i:]...)
+		} else {
+			p.buf = rest[ep.i:]
+		}
 	}
 }
 
-func skipSpaceAndComments(s string, i int) int {
+func skipSpaceAndComments(s []byte, i int) int {
 	for i < len(s) {
 		c := s[i]
 		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
@@ -362,6 +384,14 @@ func (ep *exprParser) eofErr(what string) error {
 		return &parseErr{msg: "unexpected end of input waiting for " + what, incomplete: true}
 	}
 	return &parseErr{msg: "unexpected end of input waiting for " + what}
+}
+
+func (ep *exprParser) atLineBoundary() bool {
+	j := ep.i
+	for j > 0 && (ep.s[j-1] == ' ' || ep.s[j-1] == '\t' || ep.s[j-1] == '\r') {
+		j--
+	}
+	return j > 0 && ep.s[j-1] == '\n'
 }
 
 func (ep *exprParser) parseStatement() (string, *Value, error) {
@@ -413,7 +443,7 @@ func (ep *exprParser) parseIdent() (string, error) {
 		// Identifier may continue in the next chunk.
 		return "", &parseErr{msg: "identifier may continue", incomplete: true}
 	}
-	return ep.s[start:ep.i], nil
+	return string(ep.s[start:ep.i]), nil
 }
 
 func (ep *exprParser) parseValue() (*Value, error) {
@@ -427,7 +457,7 @@ func (ep *exprParser) parseTernary() (*Value, error) {
 	}
 	ep.skipWS()
 	if ep.i >= len(ep.s) {
-		if !ep.final {
+		if !ep.final && !ep.atLineBoundary() {
 			return nil, ep.eofErr("end of expression")
 		}
 		return cond, nil
@@ -457,11 +487,11 @@ func (ep *exprParser) parseTernary() (*Value, error) {
 
 func (ep *exprParser) peekOp() (op string, prec int, n int, ok bool) {
 	rest := ep.s[ep.i:]
-	if len(rest) == 0 || strings.HasPrefix(rest, "//") {
+	if len(rest) == 0 || bytes.HasPrefix(rest, []byte("//")) {
 		return "", 0, 0, false
 	}
 	if len(rest) >= 2 {
-		switch rest[:2] {
+		switch string(rest[:2]) {
 		case "||":
 			return "||", 1, 2, true
 		case "&&":
@@ -503,7 +533,7 @@ func (ep *exprParser) parseBinary(minPrec int) (*Value, error) {
 	for {
 		ep.skipWS()
 		if ep.i >= len(ep.s) {
-			if !ep.final {
+			if !ep.final && !ep.atLineBoundary() {
 				return nil, ep.eofErr("end of expression")
 			}
 			return left, nil
@@ -553,7 +583,7 @@ func (ep *exprParser) parsePostfix() (*Value, error) {
 	for {
 		ep.skipWS()
 		if ep.i >= len(ep.s) {
-			if !ep.final {
+			if !ep.final && !ep.atLineBoundary() {
 				return nil, ep.eofErr("end of expression")
 			}
 			return v, nil
@@ -571,7 +601,7 @@ func (ep *exprParser) parsePostfix() (*Value, error) {
 				for ep.i < len(ep.s) && ep.s[ep.i] >= '0' && ep.s[ep.i] <= '9' {
 					ep.i++
 				}
-				field = ep.s[start:ep.i]
+				field = string(ep.s[start:ep.i])
 			} else {
 				f, ferr := ep.parseIdent()
 				if ferr != nil {
@@ -702,6 +732,7 @@ func (ep *exprParser) parseString() (*Value, error) {
 			case 'r':
 				b.WriteByte('\r')
 			case 'u':
+				code := 0
 				for k := 0; k < 4; k++ {
 					if ep.i >= len(ep.s) {
 						return nil, ep.eofErr("unicode escape")
@@ -712,8 +743,9 @@ func (ep *exprParser) parseString() (*Value, error) {
 					if err != nil {
 						return nil, &parseErr{msg: "bad unicode escape"}
 					}
-					b.WriteRune(rune(n))
+					code = code*16 + int(n)
 				}
+				b.WriteRune(rune(code))
 			default:
 				b.WriteByte(e)
 			}
@@ -736,7 +768,7 @@ func (ep *exprParser) parseNumber() (*Value, error) {
 	if ep.i >= len(ep.s) && !ep.final {
 		return nil, &parseErr{msg: "number may continue", incomplete: true}
 	}
-	text := ep.s[start:ep.i]
+	text := string(ep.s[start:ep.i])
 	n, err := strconv.ParseFloat(text, 64)
 	if err != nil {
 		return nil, &parseErr{msg: fmt.Sprintf("bad number %q", text)}
@@ -870,425 +902,5 @@ func (ep *exprParser) parseArgs() ([]*Value, error) {
 		default:
 			return nil, &parseErr{msg: fmt.Sprintf("expected ',' or ')' in call, found %q", string(ep.s[ep.i]))}
 		}
-	}
-}
-
-// ---- reactive state API ----
-
-// SetVariable updates a $variable (declared in the stream with a default)
-// as if the user had changed a bound input. The next Root() re-evaluates
-// every expression that reads the variable, mirroring the reactive
-// behavior of the OpenUI reference renderer.
-func (p *Parser) SetVariable(name string, value string) {
-	if !strings.HasPrefix(name, "$") {
-		name = "$" + name
-	}
-	if _, ok := p.assigns[name]; !ok {
-		p.order = append(p.order, name)
-	}
-	p.assigns[name] = strVal(value)
-	p.version++
-}
-
-// State returns a snapshot of current $variable values (scalar text).
-func (p *Parser) State() map[string]string {
-	out := map[string]string{}
-	for k, v := range p.assigns {
-		if strings.HasPrefix(k, "$") {
-			out[k] = v.Text()
-		}
-	}
-	return out
-}
-
-// ---- evaluator helpers ----
-
-func refDefined(name string, assigns, bindings map[string]*Value) bool {
-	if bindings != nil {
-		if _, ok := bindings[name]; ok {
-			return true
-		}
-	}
-	_, ok := assigns[name]
-	return ok
-}
-
-func numVal(n float64) *Value { return &Value{Kind: KindNumber, Num: n} }
-func boolVal(b bool) *Value   { return &Value{Kind: KindBool, Bool: b} }
-
-func numOf(v *Value) float64 {
-	n, _ := asNumber(v)
-	return n
-}
-
-func asNumber(v *Value) (float64, bool) {
-	if v == nil {
-		return 0, false
-	}
-	switch v.Kind {
-	case KindNumber:
-		return v.Num, true
-	case KindString:
-		if n, err := strconv.ParseFloat(strings.TrimSpace(v.Str), 64); err == nil {
-			return n, true
-		}
-	case KindBool:
-		if v.Bool {
-			return 1, true
-		}
-		return 0, true
-	}
-	return 0, false
-}
-
-func truthy(v *Value) bool {
-	if v == nil {
-		return false
-	}
-	switch v.Kind {
-	case KindNull:
-		return false
-	case KindBool:
-		return v.Bool
-	case KindNumber:
-		return v.Num != 0
-	case KindString:
-		return v.Str != "" && v.Str != "false"
-	case KindArray:
-		return len(v.Arr) > 0
-	case KindObject:
-		return len(v.Obj) > 0
-	}
-	return true
-}
-
-func compareVals(a, b *Value) int {
-	if a == nil || b == nil {
-		return 0
-	}
-	if an, aok := asNumber(a); aok {
-		if bn, bok := asNumber(b); bok {
-			switch {
-			case an < bn:
-				return -1
-			case an > bn:
-				return 1
-			default:
-				return 0
-			}
-		}
-	}
-	return strings.Compare(a.Text(), b.Text())
-}
-
-func equalVals(a, b *Value) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	if an, aok := asNumber(a); aok {
-		if bn, bok := asNumber(b); bok {
-			return an == bn
-		}
-	}
-	return a.Text() == b.Text()
-}
-
-func memberOf(target *Value, field string) *Value {
-	if target == nil {
-		return strVal("")
-	}
-	switch target.Kind {
-	case KindObject:
-		if e, ok := target.Obj[field]; ok {
-			return e
-		}
-		return strVal("")
-	case KindArray:
-		out := &Value{Kind: KindArray}
-		for _, e := range target.Arr {
-			out.Arr = append(out.Arr, memberOf(e, field))
-		}
-		return out
-	case KindString:
-		if field == "length" {
-			return numVal(float64(len([]rune(target.Str))))
-		}
-		return strVal("")
-	case KindNumber:
-		if field == "length" {
-			return numVal(1)
-		}
-		return strVal("")
-	}
-	return strVal("")
-}
-
-func indexOf(target, idx *Value) *Value {
-	if target == nil {
-		return strVal("")
-	}
-	switch target.Kind {
-	case KindArray:
-		i := int(numOf(idx))
-		if i >= 0 && i < len(target.Arr) {
-			return target.Arr[i]
-		}
-	case KindObject:
-		if e, ok := target.Obj[idx.Text()]; ok {
-			return e
-		}
-	case KindString:
-		r := []rune(target.Str)
-		i := int(numOf(idx))
-		if i >= 0 && i < len(r) {
-			return strVal(string(r[i]))
-		}
-	}
-	return strVal("")
-}
-
-func countOf(v *Value) int {
-	if v == nil {
-		return 0
-	}
-	switch v.Kind {
-	case KindArray:
-		return len(v.Arr)
-	case KindObject:
-		return len(v.Obj)
-	case KindString:
-		return len([]rune(v.Str))
-	}
-	return 0
-}
-
-func numericList(v *Value) []float64 {
-	if v == nil {
-		return nil
-	}
-	if v.Kind == KindArray {
-		var out []float64
-		for _, e := range v.Arr {
-			if n, ok := asNumber(e); ok {
-				out = append(out, n)
-			}
-		}
-		return out
-	}
-	if n, ok := asNumber(v); ok {
-		return []float64{n}
-	}
-	return nil
-}
-
-func evalBinary(v *Value, assigns, bindings map[string]*Value, depth int) *Value {
-	l := resolve(v.Left, assigns, bindings, depth+1)
-	r := resolve(v.Right, assigns, bindings, depth+1)
-	switch v.Str {
-	case "+":
-		if (l != nil && l.Kind == KindString) || (r != nil && r.Kind == KindString) {
-			return strVal(l.Text() + r.Text())
-		}
-		if l != nil && r != nil && l.Kind == KindArray && r.Kind == KindArray {
-			return &Value{Kind: KindArray, Arr: append(slices.Clone(l.Arr), r.Arr...)}
-		}
-		return numVal(numOf(l) + numOf(r))
-	case "-":
-		return numVal(numOf(l) - numOf(r))
-	case "*":
-		return numVal(numOf(l) * numOf(r))
-	case "/":
-		if numOf(r) == 0 {
-			return numVal(0)
-		}
-		return numVal(numOf(l) / numOf(r))
-	case "%":
-		if int(numOf(r)) == 0 {
-			return numVal(0)
-		}
-		return numVal(float64(int(numOf(l)) % int(numOf(r))))
-	case "==":
-		return boolVal(equalVals(l, r))
-	case "!=":
-		return boolVal(!equalVals(l, r))
-	case "<":
-		return boolVal(compareVals(l, r) < 0)
-	case "<=":
-		return boolVal(compareVals(l, r) <= 0)
-	case ">":
-		return boolVal(compareVals(l, r) > 0)
-	case ">=":
-		return boolVal(compareVals(l, r) >= 0)
-	case "&&":
-		return boolVal(truthy(l) && truthy(r))
-	case "||":
-		return boolVal(truthy(l) || truthy(r))
-	}
-	return strVal("")
-}
-
-func filterMatch(fv *Value, op string, needle *Value) bool {
-	if op == "contains" {
-		if fv != nil && fv.Kind == KindString {
-			return strings.Contains(strings.ToLower(fv.Str), strings.ToLower(needle.Text()))
-		}
-		return equalVals(fv, needle)
-	}
-	cmp := compareVals(fv, needle)
-	switch op {
-	case "!=":
-		return cmp != 0
-	case ">":
-		return cmp > 0
-	case ">=":
-		return cmp >= 0
-	case "<":
-		return cmp < 0
-	case "<=":
-		return cmp <= 0
-	default: // "==" and anything else
-		return cmp == 0
-	}
-}
-
-func resolveCall(v *Value, assigns, bindings map[string]*Value, depth int) *Value {
-	switch v.Str {
-	case "Query":
-		// No host tool provider in a terminal renderer: evaluate to the
-		// declared fallback (third argument), exactly what the reference
-		// renderer shows while its query is a loading placeholder.
-		if v.Arg(2) != nil {
-			return resolve(v.Arg(2), assigns, bindings, depth+1)
-		}
-		return &Value{Kind: KindObject, Obj: map[string]*Value{}}
-	case "Mutation":
-		if v.Arg(2) != nil {
-			return resolve(v.Arg(2), assigns, bindings, depth+1)
-		}
-		return &Value{Kind: KindObject, Obj: map[string]*Value{}}
-	case "@Each":
-		rows := resolve(v.Arg(0), assigns, bindings, depth+1)
-		name := ""
-		if v.Arg(1) != nil {
-			name = v.Arg(1).Text()
-		}
-		out := &Value{Kind: KindArray}
-		if rows != nil && rows.Kind == KindArray && v.Arg(2) != nil {
-			for _, row := range rows.Arr {
-				nb := make(map[string]*Value, len(bindings)+1)
-				for k, val := range bindings {
-					nb[k] = val
-				}
-				nb[name] = row
-				out.Arr = append(out.Arr, resolve(v.Arg(2), assigns, nb, depth+1))
-			}
-		}
-		return out
-	case "@Filter":
-		rows := resolve(v.Arg(0), assigns, bindings, depth+1)
-		field := ""
-		if v.Arg(1) != nil {
-			field = v.Arg(1).Text()
-		}
-		op := "=="
-		if v.Arg(2) != nil {
-			op = v.Arg(2).Text()
-		}
-		needle := resolve(v.Arg(3), assigns, bindings, depth+1)
-		out := &Value{Kind: KindArray}
-		if rows != nil && rows.Kind == KindArray {
-			for _, row := range rows.Arr {
-				if filterMatch(memberOf(row, field), op, needle) {
-					out.Arr = append(out.Arr, row)
-				}
-			}
-		}
-		return out
-	case "@Sort":
-		rows := resolve(v.Arg(0), assigns, bindings, depth+1)
-		field := resolve(v.Arg(1), assigns, bindings, depth+1).Text()
-		desc := strings.EqualFold(resolve(v.Arg(2), assigns, bindings, depth+1).Text(), "desc")
-		out := &Value{Kind: KindArray}
-		if rows != nil && rows.Kind == KindArray {
-			items := slices.Clone(rows.Arr)
-			sort.SliceStable(items, func(i, j int) bool {
-				c := compareVals(memberOf(items[i], field), memberOf(items[j], field))
-				if desc {
-					return c > 0
-				}
-				return c < 0
-			})
-			out.Arr = items
-		}
-		return out
-	case "@Count":
-		return numVal(float64(countOf(resolve(v.Arg(0), assigns, bindings, depth+1))))
-	case "@Sum", "@Avg", "@Min", "@Max":
-		vals := numericList(resolve(v.Arg(0), assigns, bindings, depth+1))
-		if len(vals) == 0 {
-			return numVal(0)
-		}
-		sum := 0.0
-		mn, mx := vals[0], vals[0]
-		for _, n := range vals {
-			sum += n
-			if n < mn {
-				mn = n
-			}
-			if n > mx {
-				mx = n
-			}
-		}
-		switch v.Str {
-		case "@Sum":
-			return numVal(sum)
-		case "@Avg":
-			return numVal(sum / float64(len(vals)))
-		case "@Min":
-			return numVal(mn)
-		default:
-			return numVal(mx)
-		}
-	case "@First":
-		rows := resolve(v.Arg(0), assigns, bindings, depth+1)
-		if rows != nil && rows.Kind == KindArray && len(rows.Arr) > 0 {
-			return rows.Arr[0]
-		}
-		return strVal("")
-	case "@Last":
-		rows := resolve(v.Arg(0), assigns, bindings, depth+1)
-		if rows != nil && rows.Kind == KindArray && len(rows.Arr) > 0 {
-			return rows.Arr[len(rows.Arr)-1]
-		}
-		return strVal("")
-	case "@Round":
-		x := numOf(resolve(v.Arg(0), assigns, bindings, depth+1))
-		places := numOf(resolve(v.Arg(1), assigns, bindings, depth+1))
-		f := math.Pow(10, places)
-		return numVal(math.Round(x*f) / f)
-	case "@Abs":
-		return numVal(math.Abs(numOf(resolve(v.Arg(0), assigns, bindings, depth+1))))
-	case "@Floor":
-		return numVal(math.Floor(numOf(resolve(v.Arg(0), assigns, bindings, depth+1))))
-	case "@Ceil":
-		return numVal(math.Ceil(numOf(resolve(v.Arg(0), assigns, bindings, depth+1))))
-	case "@Set", "@Reset", "@Run":
-		// Deferred actions: keep $variable references intact for hosts
-		// that execute them; resolve everything else.
-		out := &Value{Kind: KindCall, Str: v.Str}
-		for _, a := range v.Arr {
-			if a != nil && a.Kind == KindRef {
-				out.Arr = append(out.Arr, a)
-			} else {
-				out.Arr = append(out.Arr, resolve(a, assigns, bindings, depth+1))
-			}
-		}
-		return out
-	default:
-		out := &Value{Kind: KindCall, Str: v.Str}
-		for _, a := range v.Arr {
-			out.Arr = append(out.Arr, resolve(a, assigns, bindings, depth+1))
-		}
-		return out
 	}
 }

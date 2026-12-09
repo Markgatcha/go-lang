@@ -1,0 +1,296 @@
+package golang
+
+import (
+	"fmt"
+	"maps"
+	"strconv"
+	"strings"
+)
+
+// ToolFunc resolves a Query(...) or Mutation(...) call by name. It receives
+// the resolved arguments object (the second argument of the call) and
+// returns the value the expression evaluates to. Tools are called during
+// resolution, which happens when the assignment version changes, so Query
+// tools should be read-only and idempotent.
+type ToolFunc func(name string, args *Value) *Value
+
+// ParserOption configures a Parser. See NewParser.
+type ParserOption func(*Parser)
+
+// WithTool registers a tool provider for Query/Mutation calls with the
+// given name, mirroring the toolProvider prop of the OpenUI reference
+// Renderer. Without a registered tool, queries evaluate to their declared
+// fallback argument.
+func WithTool(name string, fn ToolFunc) ParserOption {
+	return func(p *Parser) { p.RegisterTool(name, fn) }
+}
+
+// WithTools registers a set of tool providers at once.
+func WithTools(tools map[string]ToolFunc) ParserOption {
+	return func(p *Parser) {
+		for name, fn := range tools {
+			p.RegisterTool(name, fn)
+		}
+	}
+}
+
+// WithInitialState hydrates $variables before the stream starts, mirroring
+// the reference Renderer's initialState prop. An initial value wins over
+// the variable's declared default; SetVariable can still change it later.
+func WithInitialState(state map[string]string) ParserOption {
+	return func(p *Parser) {
+		if p.initial == nil {
+			p.initial = map[string]*Value{}
+		}
+		for name, value := range state {
+			if !strings.HasPrefix(name, "$") {
+				name = "$" + name
+			}
+			p.initial[name] = strVal(value)
+			if _, ok := p.assigns[name]; !ok {
+				p.order = append(p.order, name)
+			}
+			p.assigns[name] = p.initial[name]
+		}
+	}
+}
+
+// RegisterTool registers (or replaces) a tool provider at runtime.
+func (p *Parser) RegisterTool(name string, fn ToolFunc) {
+	if p.tools == nil {
+		p.tools = map[string]ToolFunc{}
+	}
+	p.tools[name] = fn
+}
+
+// Streaming reports whether the stream is still open (Finish not called).
+// It mirrors the isStreaming prop of the reference Renderer: hosts merge
+// incremental patches only once streaming finishes.
+func (p *Parser) Streaming() bool { return !p.finished }
+
+// Finished reports whether Finish has been called since the last Feed.
+func (p *Parser) Finished() bool { return p.finished }
+
+// ParseResult is a snapshot of the latest parse, for debug/inspect hosts
+// (the onParseResult hook of the reference Renderer).
+type ParseResult struct {
+	Root        *Value // resolved root tree, nil before any statement
+	Assignments map[string]*Value
+	Errors      []string
+	State       map[string]string
+	Streaming   bool
+	Statements  int
+	Bytes       int
+	ParseErrors int
+}
+
+// Result returns the current ParseResult snapshot.
+func (p *Parser) Result() ParseResult {
+	stmts, bytes, nerrs := p.Stats()
+	return ParseResult{
+		Root:        p.Root(),
+		Assignments: maps.Clone(p.assigns),
+		Errors:      p.Errors(),
+		State:       p.State(),
+		Streaming:   p.Streaming(),
+		Statements:  stmts,
+		Bytes:       bytes,
+		ParseErrors: nerrs,
+	}
+}
+
+// ActionEvent is one actionable node found in a resolved tree: an
+// @ToAssistant/@Set/@Reset/@Run/@OpenUrl call. Hosts use Actions to wire
+// interactivity (the onAction hook of the reference Renderer).
+type ActionEvent struct {
+	Name  string // full action name, e.g. "@ToAssistant"
+	Args  []*Value
+	Label string // first argument text (message payload, variable, URL)
+}
+
+// Actions walks a resolved tree depth-first and collects action events in
+// document order. Action([...]) containers are unwrapped: their member
+// actions are recorded individually.
+func Actions(root *Value) []ActionEvent {
+	var out []ActionEvent
+	var walk func(v *Value)
+	walk = func(v *Value) {
+		if v == nil {
+			return
+		}
+		switch v.Kind {
+		case KindCall:
+			switch v.Str {
+			case "@ToAssistant", "@Set", "@Reset", "@Run", "@OpenUrl":
+				ev := ActionEvent{Name: v.Str, Args: v.Arr}
+				if len(v.Arr) > 0 {
+					ev.Label = v.Arr[0].Text()
+				}
+				out = append(out, ev)
+			}
+			for _, a := range v.Arr {
+				walk(a)
+			}
+		case KindArray:
+			for _, e := range v.Arr {
+				walk(e)
+			}
+		case KindObject:
+			for _, k := range v.ObjKeys {
+				walk(v.Obj[k])
+			}
+		case KindBinary:
+			walk(v.Left)
+			walk(v.Right)
+		case KindUnary:
+			walk(v.Left)
+		case KindTernary:
+			walk(v.Cond)
+			walk(v.Then)
+			walk(v.Else)
+		case KindMember:
+			walk(v.Left)
+		case KindIndex:
+			walk(v.Left)
+			walk(v.Right)
+		}
+	}
+	walk(root)
+	return out
+}
+
+// MergeStatements merges a patch program into a previous program by
+// statement name, mirroring mergeStatements in @openuidev/lang-core:
+// statements only in the patch are added, statements in both are replaced
+// by the patch version, and statements only in the previous program are
+// kept. Order is the previous order with new statements appended. An
+// incomplete trailing statement in either input is dropped.
+func MergeStatements(previous, latest string) string {
+	base := NewParser()
+	base.Feed(previous)
+	base.Finish()
+	patch := NewParser()
+	patch.Feed(latest)
+	patch.Finish()
+	order := append([]string(nil), base.order...)
+	merged := maps.Clone(base.assigns)
+	for _, name := range patch.order {
+		if _, ok := merged[name]; !ok {
+			order = append(order, name)
+		}
+		merged[name] = patch.assigns[name]
+	}
+	var b strings.Builder
+	for _, name := range order {
+		b.WriteString(name)
+		b.WriteString(" = ")
+		b.WriteString(merged[name].String())
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// String returns the value serialized back to OpenUI Lang source. It is a
+// faithful round-trip for parsed programs (used by MergeStatements).
+func (v *Value) String() string {
+	if v == nil {
+		return "null"
+	}
+	switch v.Kind {
+	case KindString:
+		return quoteLang(v.Str)
+	case KindNumber:
+		return strconv.FormatFloat(v.Num, 'f', -1, 64)
+	case KindBool:
+		if v.Bool {
+			return "true"
+		}
+		return "false"
+	case KindNull:
+		return "null"
+	case KindRef:
+		return v.Str
+	case KindArray:
+		parts := make([]string, 0, len(v.Arr))
+		for _, e := range v.Arr {
+			parts = append(parts, e.String())
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case KindObject:
+		parts := make([]string, 0, len(v.ObjKeys))
+		for _, k := range v.ObjKeys {
+			key := k
+			if !isIdentText(k) {
+				key = quoteLang(k)
+			}
+			parts = append(parts, key+": "+v.Obj[k].String())
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case KindCall:
+		parts := make([]string, 0, len(v.Arr))
+		for _, a := range v.Arr {
+			parts = append(parts, a.String())
+		}
+		return v.Str + "(" + strings.Join(parts, ", ") + ")"
+	case KindBinary:
+		return "(" + v.Left.String() + " " + v.Str + " " + v.Right.String() + ")"
+	case KindUnary:
+		return v.Str + "(" + v.Left.String() + ")"
+	case KindTernary:
+		return v.Cond.String() + " ? " + v.Then.String() + " : " + v.Else.String()
+	case KindMember:
+		return parenTarget(v.Left) + "." + v.Str
+	case KindIndex:
+		return parenTarget(v.Left) + "[" + v.Right.String() + "]"
+	}
+	return "null"
+}
+
+func parenTarget(v *Value) string {
+	s := v.String()
+	if v != nil && (v.Kind == KindTernary) {
+		return "(" + s + ")"
+	}
+	return s
+}
+
+func isIdentText(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := c == '_' || c == '$' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 0x80
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func quoteLang(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString("\\\"")
+		case '\\':
+			b.WriteString("\\\\")
+		case '\n':
+			b.WriteString("\\n")
+		case '\t':
+			b.WriteString("\\t")
+		case '\r':
+			b.WriteString("\\r")
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, "\\u%04x", r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
