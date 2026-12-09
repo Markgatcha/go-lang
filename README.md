@@ -108,10 +108,11 @@ p := golang.NewParser(
         return args
     }),
 )
-for each chunk from your LLM stream {
+chunks := []string{"root = Stack([title])\n", "title = TextContent(\"Hi\")\n"} // from your LLM stream
+for _, chunk := range chunks {
     p.Feed(chunk)
     frame := golang.NewRenderer(80, true).RenderParser(p)
-    print(frame)
+    fmt.Println(frame)
 }
 p.Finish()
 p.SetVariable("days", "90") // user picked 90 days: every reader updates
@@ -192,6 +193,7 @@ See `CONTRIBUTING.md` before sending changes.
 - OpenUI Lang syntax: https://www.openui.com/docs/openui-lang/syntax
 - OpenUI: https://www.openui.com
 - Burn The Chat: https://www.burnthechat.com
+- Demos and integrations: https://www.openui.com/demos / https://www.openui.com/integrations
 
 ## License
 
