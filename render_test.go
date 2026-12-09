@@ -88,3 +88,18 @@ func TestCardAndWrap(t *testing.T) {
 		t.Errorf("card border missing:\n%s", out)
 	}
 }
+
+func TestDividerAndSpacer(t *testing.T) {
+	p := parseAll(t, "root = Stack([a, d, s, b])\na = TextContent(\"A\")\nd = Divider()\ns = Spacer(2)\nb = TextContent(\"B\")\n")
+	out := NewRenderer(20, false).RenderParser(p)
+	lines := strings.Split(out, "\n")
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 lines (A, divider, 2 blanks, B), got %d:\n%q", len(lines), out)
+	}
+	if !strings.Contains(lines[1], "─") {
+		t.Errorf("divider line missing rule: %q", lines[1])
+	}
+	if lines[2] != "" || lines[3] != "" || lines[4] != "B" {
+		t.Errorf("spacer lines wrong: %q", lines)
+	}
+}

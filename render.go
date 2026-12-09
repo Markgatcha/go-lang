@@ -47,12 +47,15 @@ func (r *Renderer) styled(s, code string) string {
 }
 
 // visLen counts visible runes, ignoring ANSI escape sequences.
+// It scans bytes and counts only UTF-8 leading bytes, avoiding rune
+// decoding on the render hot path.
 func visLen(s string) int {
 	n := 0
 	inEsc := false
-	for _, c := range s {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		if inEsc {
-			if c >= '@' && c <= '~' {
+			if c >= 0x40 && c <= 0x7e {
 				inEsc = false
 			}
 			continue
@@ -61,7 +64,9 @@ func visLen(s string) int {
 			inEsc = true
 			continue
 		}
-		n++
+		if c&0xc0 != 0x80 {
+			n++
+		}
 	}
 	return n
 }
@@ -125,23 +130,28 @@ func wrapText(text string, width int) []string {
 			continue
 		}
 		line := ""
+		lineRunes := 0
 		for _, w := range words {
-			for len([]rune(w)) > width {
+			wr := []rune(w)
+			for len(wr) > width {
 				if line != "" {
 					out = append(out, line)
 					line = ""
+					lineRunes = 0
 				}
-				r := []rune(w)
-				out = append(out, string(r[:width]))
-				w = string(r[width:])
+				out = append(out, string(wr[:width]))
+				wr = wr[width:]
 			}
 			if line == "" {
-				line = w
-			} else if len([]rune(line))+1+len([]rune(w)) <= width {
-				line += " " + w
+				line = string(wr)
+				lineRunes = len(wr)
+			} else if lineRunes+1+len(wr) <= width {
+				line += " " + string(wr)
+				lineRunes += 1 + len(wr)
 			} else {
 				out = append(out, line)
-				line = w
+				line = string(wr)
+				lineRunes = len(wr)
 			}
 		}
 		if line != "" {
@@ -194,7 +204,7 @@ func (r *Renderer) render(v *Value, width int) []string {
 		var lines []string
 		for _, k := range v.ObjKeys {
 			child := r.render(v.Obj[k], width-2)
-			lines = append(lines, truncVis(k+": "+child0(child), width))
+			lines = append(lines, truncVis(k+": "+firstLine(child), width))
 			for _, cl := range child[1:] {
 				lines = append(lines, truncVis("  "+cl, width))
 			}
@@ -206,7 +216,7 @@ func (r *Renderer) render(v *Value, width int) []string {
 	return nil
 }
 
-func child0(lines []string) string {
+func firstLine(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
@@ -273,6 +283,17 @@ func (r *Renderer) renderCall(v *Value, width int) []string {
 		return r.tableLines(v, width)
 	case "BarChart":
 		return r.barLines(v, width)
+	case "Divider":
+		return []string{r.styled(strings.Repeat("─", width), "90")}
+	case "Spacer":
+		n := int(numArg(v.Arg(0), 1))
+		if n < 0 {
+			n = 0
+		}
+		if n > 5 {
+			n = 5
+		}
+		return make([]string, n)
 	default:
 		if strings.HasPrefix(v.Str, "@") {
 			label := strings.TrimPrefix(v.Str, "@") + ": " + v.Arg(0).Text()
@@ -328,7 +349,7 @@ func (r *Renderer) rowLines(children []*Value, width int, gap int) []string {
 		}
 	}
 	var lines []string
-	for row := 0; row < height; row++ {
+	for row := range height {
 		var parts []string
 		for i := 0; i < n; i++ {
 			cell := ""
@@ -361,23 +382,25 @@ func borderCode(variant string) string {
 
 func (r *Renderer) cardLines(v *Value, width int, dir string, gap int) []string {
 	code := borderCode(v.Arg(1).Text())
-	innerW := width - 2
+	innerW := width - 4 // borders plus one space of padding on each side
 	if innerW < 6 {
 		return r.stackLines(arrItems(v.Arg(0)), width, dir, gap)
 	}
 	inner := r.stackLines(arrItems(v.Arg(0)), innerW, dir, gap)
-	lines := []string{r.styled("┌"+strings.Repeat("─", innerW)+"┐", code)}
+	lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
 	for _, cl := range inner {
-		lines = append(lines, r.styled("│", code)+padVis(truncVis(cl, innerW), innerW)+r.styled("│", code))
+		lines = append(lines, r.styled("│", code)+" "+padVis(truncVis(cl, innerW), innerW)+" "+r.styled("│", code))
 	}
-	lines = append(lines, r.styled("└"+strings.Repeat("─", innerW)+"┘", code))
+	lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
 	return lines
 }
 
 func (r *Renderer) formLines(v *Value, width int) []string {
 	var lines []string
-	fields := arrItems(v.Arg(2))
-	for _, f := range fields {
+	for i, f := range arrItems(v.Arg(2)) {
+		if i > 0 {
+			lines = append(lines, "")
+		}
 		lines = append(lines, r.render(f, width)...)
 	}
 	buttons := v.Arg(1)
@@ -400,15 +423,7 @@ func (r *Renderer) fieldLine(display string, width int, placeholder bool) string
 	if innerW < 8 {
 		innerW = 8
 	}
-	content := truncVis(display, innerW)
-	fill := " "
-	if placeholder {
-		fill = "_"
-	} else if visLen(content) < innerW {
-		fill = " "
-	}
-	padded := content + strings.Repeat(fill, innerW-visLen(content))
-	line := "[ " + padded + " ]"
+	line := "[ " + padVis(truncVis(display, innerW), innerW) + " ]"
 	if placeholder {
 		return r.styled(line, "2")
 	}
@@ -539,7 +554,7 @@ func (r *Renderer) tabsLines(v *Value, width int) []string {
 		}
 	}
 	header := truncVis(strings.Join(segs, "│"), width)
-	lines := []string{header, r.styled(strings.Repeat("─", minInt(visLen(header), width)), "90")}
+	lines := []string{header, r.styled(strings.Repeat("─", width), "90")}
 	first := items[0]
 	if first.Kind == KindCall {
 		lines = append(lines, r.render(first.Arg(2), width)...)
@@ -547,13 +562,6 @@ func (r *Renderer) tabsLines(v *Value, width int) []string {
 		lines = append(lines, r.render(first, width)...)
 	}
 	return lines
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 type colDef struct {

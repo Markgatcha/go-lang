@@ -16,6 +16,7 @@ package golang
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -119,11 +120,14 @@ func arrItems(v *Value) []*Value {
 // Parser incrementally parses an OpenUI Lang stream. Feed chunks as they
 // arrive (any split points are fine); call Finish at end of stream.
 type Parser struct {
-	buf     string
-	assigns map[string]*Value
-	order   []string
-	errs    []string
-	bytes   int
+	buf        string
+	assigns    map[string]*Value
+	order      []string
+	errs       []string
+	bytes      int
+	version    int
+	cachedRoot *Value
+	cachedVer  int
 }
 
 // NewParser returns an empty streaming parser.
@@ -160,18 +164,29 @@ func (p *Parser) Stats() (statements, bytes int, errs int) {
 // otherwise the first assignment whose value is a component call,
 // otherwise the first assignment.
 func (p *Parser) Root() *Value {
-	if v, ok := p.assigns["root"]; ok {
-		return p.Resolve(v)
+	if p.cachedRoot != nil && p.cachedVer == p.version {
+		return p.cachedRoot
 	}
-	for _, name := range p.order {
-		if p.assigns[name].Kind == KindCall {
-			return p.Resolve(p.assigns[name])
+	var root *Value
+	if v, ok := p.assigns["root"]; ok {
+		root = v
+	} else {
+		for _, name := range p.order {
+			if p.assigns[name].Kind == KindCall {
+				root = p.assigns[name]
+				break
+			}
+		}
+		if root == nil && len(p.order) > 0 {
+			root = p.assigns[p.order[0]]
 		}
 	}
-	if len(p.order) > 0 {
-		return p.Resolve(p.assigns[p.order[0]])
+	if root == nil {
+		return nil
 	}
-	return nil
+	p.cachedRoot = p.Resolve(root)
+	p.cachedVer = p.version
+	return p.cachedRoot
 }
 
 // Resolve deep-resolves references in v against current assignments.
@@ -200,7 +215,7 @@ func resolve(v *Value, assigns map[string]*Value, depth int) *Value {
 		}
 		return out
 	case KindObject:
-		out := &Value{Kind: KindObject, Obj: map[string]*Value{}, ObjKeys: append([]string(nil), v.ObjKeys...)}
+		out := &Value{Kind: KindObject, Obj: map[string]*Value{}, ObjKeys: slices.Clone(v.ObjKeys)}
 		for _, k := range v.ObjKeys {
 			out.Obj[k] = resolve(v.Obj[k], assigns, depth+1)
 		}
@@ -238,7 +253,6 @@ func (p *Parser) drain(final bool) []string {
 		rest := p.buf[start:]
 		if strings.TrimSpace(rest) == "" {
 			if !final {
-				p.buf = rest[:0] // keep only trailing ws buffer semantics simple: drop
 				p.buf = ""
 				return changed
 			}
@@ -266,6 +280,7 @@ func (p *Parser) drain(final bool) []string {
 			p.order = append(p.order, name)
 		}
 		p.assigns[name] = val
+		p.version++
 		changed = append(changed, name)
 		p.buf = rest[ep.i:]
 	}

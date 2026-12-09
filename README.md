@@ -12,7 +12,7 @@ Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
 ## Quickstart
 
-You need Go 1.22 or newer. There are no other dependencies.
+You need Go 1.27 or newer (the current stable Go line). There are no other dependencies.
 
     # animated streaming demo: a sign-up form appears line by line
     go run ./cmd/go-lang
@@ -62,6 +62,7 @@ Build a binary:
      right-alignment (row-major arrays are also accepted).
    - BarChart renders scaled bar rows from labels plus a number array,
      per-series arrays, or {label, data} objects.
+   - Divider and Spacer render a rule and blank space.
    - Unknown components fall back to a labelled generic rendering of
      their arguments, so new Lang components degrade gracefully.
 
@@ -75,6 +76,34 @@ target other surfaces (for example Unity UI Toolkit in C#, or HTML).
     p := oui.NewParser()
     p.Feed(chunk)              // call as stream chunks arrive
     frame := oui.NewRenderer(80, true).RenderParser(p)
+
+## Performance
+
+Rendering stays fast while a stream is live: the parser caches the
+resolved tree per assignment version (a frame only re-resolves when a
+new statement lands), visible-width measurement scans bytes instead of
+decoding runes, and word wrap avoids repeated rune conversions.
+Checked-in benchmarks guard the hot paths:
+
+    go test -bench . -run '^
+
+    go test ./...
+    go vet ./...
+    go run ./cmd/go-lang -demo dashboard -no-color
+
+## Roadmap
+
+- Raw-terminal interaction: arrow-key focus movement, typing into
+  Input and Select fields, Enter on buttons dispatching @ToAssistant.
+- Scrolling for content taller than the terminal, and mouse support.
+- A second target using the same AST (HTML export; Unity C# port).
+
+## Links
+
+- OpenUI Lang syntax: https://www.openui.com/docs/openui-lang/syntax
+- OpenUI: https://www.openui.com
+- Burn The Chat: https://www.burnthechat.com
+
 
 ## Development
 
