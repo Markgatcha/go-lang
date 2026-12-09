@@ -166,10 +166,20 @@ func NewParser(opts ...ParserOption) *Parser {
 // Feed consumes one chunk of the stream and returns the names of
 // statements completed by this chunk.
 func (p *Parser) Feed(chunk string) []string {
-	p.bytes += len(chunk)
+	return p.feedBytes([]byte(chunk))
+}
+
+// FeedBytes is Feed for byte-slice chunks (for example network reads),
+// avoiding a string conversion copy.
+func (p *Parser) FeedBytes(chunk []byte) []string {
+	return p.feedBytes(chunk)
+}
+
+func (p *Parser) feedBytes(chunk []byte) []string {
 	if p.closed {
 		return nil
 	}
+	p.bytes += len(chunk)
 	p.finished = false
 	p.buf = append(p.buf, chunk...)
 	before := p.version
@@ -331,6 +341,13 @@ func (p *Parser) drain(final bool) []string {
 				return changed
 			}
 			p.buf = p.buf[:0]
+			return changed
+		}
+		if !final && !hasStatementBoundary(rest) {
+			// No depth-0 newline yet: the statement cannot be
+			// complete. Skip the parse attempt entirely (this is
+			// the byte-at-a-time streaming fast path).
+			p.buf = rest
 			return changed
 		}
 		ep := &exprParser{s: rest, final: final}
@@ -917,4 +934,49 @@ func (ep *exprParser) parseArgs() ([]*Value, error) {
 			return nil, &parseErr{msg: fmt.Sprintf("expected ',' or ')' in call, found %q", string(ep.s[ep.i]))}
 		}
 	}
+}
+
+// hasStatementBoundary reports whether b contains a newline at bracket
+// depth zero outside strings and comments, where a statement may end.
+// It is a zero-allocation scan used to skip parse attempts on buffered
+// partial statements during streaming.
+func hasStatementBoundary(b []byte) bool {
+	depth := 0
+	inStr := false
+	esc := false
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if inStr {
+			switch {
+			case esc:
+				esc = false
+			case c == '\\':
+				esc = true
+			case c == '"':
+				inStr = false
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(b) && b[i+1] == '/' {
+			for i < len(b) && b[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '[', '{', '(':
+			depth++
+		case ']', '}', ')':
+			if depth > 0 {
+				depth--
+			}
+		case '\n':
+			if depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
 }

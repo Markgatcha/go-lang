@@ -26,6 +26,24 @@ go run ./cmd/go-lang -once -file examples/dashboard.lang
 cat examples/signup.lang | go run ./cmd/go-lang -stdin
 ```
 
+What the reactive demo prints (`-once`, trimmed):
+
+```text
+Repositories
+Live from Query with reactive filter and sort
+
+Search                               Sort by
+[ Filter repos...                 ]  [ stars ▾                         ]
+                                       ▸ Stars
+                                       ◦ Forks
+                                       ◦ Recent
+
+Name      │ Stars │ Forks
+──────────┼───────┼──────
+go-lang   │  9500 │   720
+openui    │  4200 │   310
+```
+
 On Windows PowerShell, replace the last line with
 `Get-Content examples/signup.lang | go run ./cmd/go-lang -stdin`.
 

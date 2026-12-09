@@ -2,6 +2,7 @@ package golang
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -11,27 +12,66 @@ import (
 type Renderer struct {
 	Width       int
 	Color       bool
+	MaxLines    int // when > 0, output is truncated to this many lines
 	buttonCount int
 }
 
+// RendererOption configures a Renderer. See NewRenderer.
+type RendererOption func(*Renderer)
+
+// WithMaxLines truncates rendered output to n lines (plus a summary
+// line), which is handy for terminal panes of fixed height.
+func WithMaxLines(n int) RendererOption {
+	return func(r *Renderer) { r.MaxLines = n }
+}
+
 // NewRenderer returns a Renderer for the given terminal width (<=0 means 72).
-func NewRenderer(width int, color bool) *Renderer {
+func NewRenderer(width int, color bool, opts ...RendererOption) *Renderer {
 	if width <= 0 {
 		width = 72
 	}
 	if width < 8 {
 		width = 8
 	}
-	return &Renderer{Width: width, Color: color}
+	r := &Renderer{Width: width, Color: color}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // RenderString renders a resolved tree to a string (no trailing newline).
 func (r *Renderer) RenderString(root *Value) string {
+	return strings.Join(r.renderLines(root), "\n")
+}
+
+// RenderTo writes the rendered frame to w, one line at a time, without
+// building the joined string.
+func (r *Renderer) RenderTo(w io.Writer, root *Value) error {
+	for i, l := range r.renderLines(root) {
+		if i > 0 {
+			if _, err := io.WriteString(w, "\n"); err != nil {
+				return err
+			}
+		}
+		if _, err := io.WriteString(w, l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Renderer) renderLines(root *Value) []string {
 	r.buttonCount = 0
 	if root == nil {
-		return "(waiting for OpenUI Lang...)"
+		return []string{"(waiting for OpenUI Lang...)"}
 	}
-	return strings.Join(r.render(root, r.Width), "\n")
+	lines := r.render(root, r.Width)
+	if r.MaxLines > 0 && len(lines) > r.MaxLines {
+		more := len(lines) - r.MaxLines
+		lines = append(lines[:r.MaxLines], fmt.Sprintf("... (%d more lines)", more))
+	}
+	return lines
 }
 
 // RenderParser renders the parser's current root.

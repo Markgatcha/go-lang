@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"bytes"
 	"os"
 	"slices"
 	"strings"
@@ -214,5 +215,34 @@ func TestParseOneShotAndPrompt(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("SystemPrompt missing %q", want)
 		}
+	}
+}
+
+func TestFeedBytesAndRenderTo(t *testing.T) {
+	src, err := os.ReadFile("examples/signup.lang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewParser()
+	p.FeedBytes(src)
+	p.Finish()
+	if p.Root() == nil || p.Root().Str != "Stack" {
+		t.Fatalf("FeedBytes root = %+v", p.Root())
+	}
+	r := NewRenderer(72, false)
+	var buf bytes.Buffer
+	if err := r.RenderTo(&buf, p.Root()); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != r.RenderString(p.Root()) {
+		t.Fatal("RenderTo output differs from RenderString")
+	}
+	limited := NewRenderer(72, false, WithMaxLines(3))
+	out := limited.RenderString(p.Root())
+	if n := len(strings.Split(out, "\n")); n != 4 {
+		t.Fatalf("MaxLines render lines = %d, want 4 (3 + summary):\n%s", n, out)
+	}
+	if !strings.Contains(out, "more lines") {
+		t.Errorf("missing truncation summary:\n%s", out)
 	}
 }
