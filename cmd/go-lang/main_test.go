@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 
 	oui "github.com/Markgatcha/go-lang"
@@ -66,5 +67,15 @@ func TestColorForceOverridesEnvironment(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	if !colorEnabled(false, true) {
 		t.Error("explicit -color should override NO_COLOR and TERM=dumb")
+	}
+}
+
+func TestWriteDemos(t *testing.T) {
+	var buf bytes.Buffer
+	writeDemos(&buf)
+	for _, want := range []string{"signup", "dashboard", "repos", "examples/repos.lang"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("demo list missing %q:\n%s", want, buf.String())
+		}
 	}
 }

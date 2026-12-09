@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -84,4 +85,12 @@ func exitWithSummary(p *oui.Parser, inspect bool) {
 		fmt.Print(formatInspect(p))
 	}
 	os.Exit(code)
+}
+
+func writeDemos(w io.Writer) {
+	fmt.Fprintln(w, "Built-in demos:")
+	fmt.Fprintln(w, "  signup      sign-up form (default)")
+	fmt.Fprintln(w, "  dashboard   KPIs, tabs, table, bar chart, slider")
+	fmt.Fprintln(w, "  repos       reactive $variables + @Filter/@Sort table")
+	fmt.Fprintln(w, "Example files: examples/signup.lang, examples/dashboard.lang, examples/repos.lang")
 }
