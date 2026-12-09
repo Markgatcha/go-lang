@@ -43,13 +43,15 @@ func main() {
 		demo    = flag.String("demo", "", "built-in demo: signup (default) or dashboard")
 		stdin   = flag.Bool("stdin", false, "stream-render from stdin")
 		once    = flag.Bool("once", false, "render one static frame (no animation)")
-		width   = flag.Int("width", 72, "terminal width in columns")
+		width   = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
 		noColor = flag.Bool("no-color", false, "disable ANSI colors")
 		delay   = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
 	)
 	flag.Parse()
 
-	renderer := oui.NewRenderer(*width, !*noColor)
+	visited := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor))
 	parser := oui.NewParser()
 
 	if *stdin {
@@ -77,6 +79,8 @@ func main() {
 		src = b
 	case strings.EqualFold(*demo, "dashboard"):
 		src = oui.DashboardExample
+	case strings.EqualFold(*demo, "repos"):
+		src = oui.ReposExample
 	default:
 		src = oui.SignupExample
 	}

@@ -76,7 +76,7 @@ func TestObjectsAndActions(t *testing.T) {
 
 func TestErrorRecovery(t *testing.T) {
 	p := NewParser()
-	p.Feed("bad = !!!\nroot = TextContent(\"still here\")\n")
+	p.Feed("bad = ]]]\nroot = TextContent(\"still here\")\n")
 	p.Finish()
 	if len(p.Errors()) == 0 {
 		t.Fatal("expected a parse error for the bad line")
@@ -92,10 +92,11 @@ func TestRootFallbackAndMissingRef(t *testing.T) {
 	if root := p.Root(); root == nil || root.Str != "TextContent" {
 		t.Fatalf("fallback root = %+v", root)
 	}
-	p2 := parseAll(t, "root = Stack([nope])\n")
-	kid := arrItems(p2.Root().Arg(0))[0]
-	if kid.Str != "__missing__" || kid.Arg(0).Text() != "nope" {
-		t.Fatalf("missing ref kid = %+v", kid)
+	// While streaming, unresolved references inside arrays are omitted.
+	p2 := parseAll(t, "root = Stack([nope, real])\nreal = TextContent(\"Real\")\n")
+	kids := arrItems(p2.Root().Arg(0))
+	if len(kids) != 1 || kids[0].Arg(0).Text() != "Real" {
+		t.Fatalf("missing refs in arrays should be omitted, kids=%+v", kids)
 	}
 }
 

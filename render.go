@@ -283,7 +283,7 @@ func (r *Renderer) renderCall(v *Value, width int) []string {
 		return r.tableLines(v, width)
 	case "BarChart":
 		return r.barLines(v, width)
-	case "Divider":
+	case "Divider", "Separator":
 		return []string{r.styled(strings.Repeat("─", width), "90")}
 	case "Spacer":
 		n := int(numArg(v.Arg(0), 1))
@@ -294,6 +294,50 @@ func (r *Renderer) renderCall(v *Value, width int) []string {
 			n = 5
 		}
 		return make([]string, n)
+	case "CardHeader":
+		return r.cardHeaderLines(v, width)
+	case "Metric":
+		return r.metricLines(v, width)
+	case "Callout":
+		return r.calloutLines(v, width)
+	case "Tag":
+		return []string{r.tagLine(v, width)}
+	case "Modal":
+		return r.modalLines(v, width)
+	case "LineChart":
+		return r.lineChartLines(v, width)
+	case "Slider":
+		return r.sliderLines(v, width)
+	case "CheckBoxGroup":
+		return r.groupLines(v, width, "checkbox")
+	case "RadioGroup":
+		return r.groupLines(v, width, "radio")
+	case "SwitchGroup":
+		return r.groupLines(v, width, "switch")
+	case "CheckBoxItem":
+		return []string{truncVis(r.groupItemLine(v, map[string]bool{}, "checkbox"), width)}
+	case "RadioItem":
+		return []string{truncVis(r.groupItemLine(v, map[string]bool{}, "radio"), width)}
+	case "SwitchItem":
+		return []string{truncVis(r.groupItemLine(v, map[string]bool{}, "switch"), width)}
+	case "Image":
+		return r.imageLines(v, width)
+	case "CodeBlock":
+		return r.codeBlockLines(v, width)
+	case "ListBlock":
+		return r.listLines(v, width, false)
+	case "ListItem":
+		return r.listLines(&Value{Kind: KindCall, Str: "ListBlock", Arr: []*Value{{Kind: KindArray, Arr: []*Value{v.Arg(0)}}}}, width, false)
+	case "Steps":
+		return r.listLines(v, width, true)
+	case "Skeleton":
+		return r.skeletonLines(v, width)
+	case "Label":
+		return r.labelLines(v, width)
+	case "IconText":
+		return r.iconTextLines(v, width)
+	case "InlineHeader":
+		return r.render(&Value{Kind: KindCall, Str: "TextContent", Arr: []*Value{v.Arg(0), strVal("large")}}, width)
 	default:
 		if strings.HasPrefix(v.Str, "@") {
 			label := strings.TrimPrefix(v.Str, "@") + ": " + v.Arg(0).Text()
@@ -364,19 +408,21 @@ func (r *Renderer) rowLines(children []*Value, width int, gap int) []string {
 }
 
 func borderCode(variant string) string {
+	// ANSI 256-color palette (lipgloss-style profiles): richer accents
+	// than the basic 16 colors, still portable across modern terminals.
 	switch variant {
 	case "info":
-		return "36"
+		return "38;5;81"
 	case "success":
-		return "32"
+		return "38;5;84"
 	case "warning":
-		return "33"
-	case "error":
-		return "31"
+		return "38;5;214"
+	case "error", "danger":
+		return "38;5;203"
 	case "elevated":
-		return "1"
+		return "1;38;5;255"
 	default:
-		return "90"
+		return "38;5;244"
 	}
 }
 
@@ -465,7 +511,7 @@ func (r *Renderer) selectLines(v *Value, width int) []string {
 		display = v.Arg(2).Text()
 	}
 	if display == "" && len(items) > 0 {
-		display = items[0].Text()
+		display = itemLabel(items[0])
 		placeholder = true
 	}
 	if display == "" {
@@ -478,10 +524,10 @@ func (r *Renderer) selectLines(v *Value, width int) []string {
 			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
 			break
 		}
-		label := it.Text()
+		label := itemLabel(it)
 		marker := "◦"
 		code := "2"
-		if label == selected {
+		if itemValue(it) == selected || label == selected {
 			marker = "▸"
 			code = "1"
 		}
@@ -585,7 +631,7 @@ func (r *Renderer) tableLines(v *Value, width int) []string {
 		for _, row := range raw[1:] {
 			var cells []string
 			for _, c := range arrItems(row) {
-				cells = append(cells, c.Text())
+				cells = append(cells, cellText(c))
 			}
 			rows = append(rows, cells)
 		}
@@ -606,7 +652,7 @@ func (r *Renderer) tableLines(v *Value, width int) []string {
 				}
 				cd.typ = c.Arg(2).Text()
 				for _, cell := range arrItems(c.Arg(1)) {
-					cd.cells = append(cd.cells, cell.Text())
+					cd.cells = append(cd.cells, cellText(cell))
 				}
 			} else {
 				cd.label = c.Text()
@@ -731,22 +777,22 @@ func seriesVals(v *Value) []float64 {
 	return out
 }
 
-func (r *Renderer) barLines(v *Value, width int) []string {
+func parseChart(v *Value) ([]string, []chartSeries) {
 	var labels []string
 	for _, l := range arrItems(v.Arg(0)) {
 		labels = append(labels, l.Text())
 	}
 	raw := arrItems(v.Arg(1))
-	var series []chartSeries
-	allNumbers := len(raw) > 0
+	if len(raw) == 0 {
+		return labels, nil
+	}
+	allNumbers := true
 	for _, e := range raw {
 		if e.Kind != KindNumber {
 			allNumbers = false
 		}
 	}
-	if len(raw) == 0 {
-		return []string{r.styled("(empty chart)", "2")}
-	}
+	var series []chartSeries
 	if allNumbers {
 		series = append(series, chartSeries{name: "", vals: seriesVals(v.Arg(1))})
 	} else {
@@ -768,6 +814,14 @@ func (r *Renderer) barLines(v *Value, width int) []string {
 				series = append(series, chartSeries{vals: seriesVals(e)})
 			}
 		}
+	}
+	return labels, series
+}
+
+func (r *Renderer) barLines(v *Value, width int) []string {
+	labels, series := parseChart(v)
+	if len(series) == 0 {
+		return []string{r.styled("(empty chart)", "2")}
 	}
 	maxV := 0.0
 	labelW := 0
@@ -794,7 +848,7 @@ func (r *Renderer) barLines(v *Value, width int) []string {
 	if barArea < 5 {
 		barArea = 5
 	}
-	codes := []string{"36", "34", "35", "33", "32", "31"}
+	codes := []string{"38;5;81", "38;5;141", "38;5;204", "38;5;214", "38;5;82", "38;5;255"}
 	var lines []string
 	for si, s := range series {
 		if s.name != "" {
@@ -819,6 +873,128 @@ func (r *Renderer) barLines(v *Value, width int) []string {
 	return lines
 }
 
+func (r *Renderer) lineChartLines(v *Value, width int) []string {
+	labels, series := parseChart(v)
+	points := 0
+	for _, s := range series {
+		points += len(s.vals)
+	}
+	if points == 0 {
+		return []string{r.styled("(empty chart)", "2")}
+	}
+	rows := 6
+	if h := v.Arg(5); h != nil && h.Kind == KindNumber {
+		rows = int(h.Num)
+	}
+	if rows < 3 {
+		rows = 3
+	}
+	if rows > 10 {
+		rows = 10
+	}
+	minV := math.Inf(1)
+	maxV := math.Inf(-1)
+	for _, s := range series {
+		for _, val := range s.vals {
+			if val < minV {
+				minV = val
+			}
+			if val > maxV {
+				maxV = val
+			}
+		}
+	}
+	if maxV == minV {
+		maxV++
+		minV--
+	}
+	maxLabel := strconv.FormatFloat(maxV, 'f', -1, 64)
+	minLabel := strconv.FormatFloat(minV, 'f', -1, 64)
+	axisW := len(maxLabel)
+	if len(minLabel) > axisW {
+		axisW = len(minLabel)
+	}
+	plotW := width - axisW - 2
+	if plotW < 10 {
+		plotW = 10
+	}
+	grid := make([][]rune, rows)
+	for i := range grid {
+		grid[i] = make([]rune, plotW)
+		for j := range grid[i] {
+			grid[i][j] = ' '
+		}
+	}
+	markers := []rune{'●', '▲', '■', '◆', '⬟', '⬢'}
+	for si, s := range series {
+		n := len(s.vals)
+		if n == 0 {
+			continue
+		}
+		for x := 0; x < plotW; x++ {
+			var val float64
+			if n == 1 {
+				val = s.vals[0]
+			} else {
+				pos := float64(x) / float64(plotW-1) * float64(n-1)
+				i := int(pos)
+				frac := pos - float64(i)
+				if i >= n-1 {
+					val = s.vals[n-1]
+				} else {
+					val = s.vals[i] + (s.vals[i+1]-s.vals[i])*frac
+				}
+			}
+			row := rows - 1 - int(math.Round((val-minV)/(maxV-minV)*float64(rows-1)))
+			if row < 0 {
+				row = 0
+			}
+			if row >= rows {
+				row = rows - 1
+			}
+			grid[row][x] = markers[si%len(markers)]
+		}
+	}
+	var lines []string
+	for ri := 0; ri < rows; ri++ {
+		lab := ""
+		if ri == 0 {
+			lab = maxLabel
+		} else if ri == rows-1 {
+			lab = minLabel
+		}
+		lines = append(lines, truncVis(padLeftVis(lab, axisW)+" ┤"+string(grid[ri]), width))
+	}
+	if len(labels) > 0 {
+		cells := make([]rune, plotW)
+		for j := range cells {
+			cells[j] = ' '
+		}
+		for i, lab := range labels {
+			x := 0
+			if len(labels) > 1 {
+				x = i * (plotW - 1) / (len(labels) - 1)
+			}
+			for k, ch := range []rune(lab) {
+				if x+k < plotW {
+					cells[x+k] = ch
+				}
+			}
+		}
+		lines = append(lines, truncVis(strings.Repeat(" ", axisW+2)+r.styled(string(cells), "2"), width))
+	}
+	var legends []string
+	for si, s := range series {
+		if s.name != "" {
+			legends = append(legends, string(markers[si%len(markers)])+" "+s.name)
+		}
+	}
+	if len(legends) > 0 {
+		lines = append(lines, truncVis(strings.Join(legends, "  "), width))
+	}
+	return lines
+}
+
 func (r *Renderer) genericLines(v *Value, width int) []string {
 	lines := []string{r.styled(truncVis("<"+v.Str+">", width), "1")}
 	for _, a := range v.Arr {
@@ -837,4 +1013,380 @@ func (r *Renderer) genericLines(v *Value, width int) []string {
 		}
 	}
 	return lines
+}
+
+// ---- additional library components ----
+
+// itemLabel returns the display label for select/group items, handling
+// SelectItem(value, label) calls, {label, value} objects, and scalars.
+func itemLabel(v *Value) string {
+	if v == nil {
+		return ""
+	}
+	if v.Kind == KindCall {
+		switch v.Str {
+		case "SelectItem", "CheckBoxItem", "RadioItem", "SwitchItem":
+			if l := v.Arg(1).Text(); l != "" {
+				return l
+			}
+			return v.Arg(0).Text()
+		}
+	}
+	if v.Kind == KindObject {
+		if l := objField(v, "label", "title", "name"); l != nil {
+			return l.Text()
+		}
+		if e := objField(v, "value"); e != nil {
+			return e.Text()
+		}
+		return ""
+	}
+	return v.Text()
+}
+
+// itemValue returns the comparable value for select/group items.
+func itemValue(v *Value) string {
+	if v == nil {
+		return ""
+	}
+	if v.Kind == KindCall {
+		switch v.Str {
+		case "SelectItem", "CheckBoxItem", "RadioItem", "SwitchItem":
+			return v.Arg(0).Text()
+		}
+	}
+	if v.Kind == KindObject {
+		if e := objField(v, "value"); e != nil {
+			return e.Text()
+		}
+		return itemLabel(v)
+	}
+	return v.Text()
+}
+
+func (r *Renderer) cardHeaderLines(v *Value, width int) []string {
+	var lines []string
+	for _, l := range wrapText(v.Arg(0).Text(), width) {
+		lines = append(lines, r.styled(l, "1"))
+	}
+	if sub := v.Arg(1); sub != nil && sub.Kind == KindString && sub.Str != "" {
+		for _, l := range wrapText(sub.Str, width) {
+			lines = append(lines, r.styled(l, "2"))
+		}
+	}
+	return lines
+}
+
+func (r *Renderer) metricLines(v *Value, width int) []string {
+	value := v.Arg(1).Text()
+	head := r.styled(value, "1")
+	if trend := v.Arg(2).Text(); trend != "" {
+		code := "2"
+		if strings.HasPrefix(trend, "+") || strings.HasPrefix(trend, "▲") {
+			code = "38;5;84"
+		} else if strings.HasPrefix(trend, "-") || strings.HasPrefix(trend, "▼") {
+			code = "38;5;203"
+		}
+		head += r.styled(" "+trend, code)
+	}
+	lines := []string{truncVis(head, width)}
+	if label := v.Arg(0).Text(); label != "" {
+		lines = append(lines, r.styled(truncVis(label, width), "2"))
+	}
+	return lines
+}
+
+func (r *Renderer) calloutLines(v *Value, width int) []string {
+	variant := v.Arg(0).Text()
+	if variant == "" {
+		variant = "info"
+	}
+	code := borderCode(variant)
+	icon := "•"
+	switch variant {
+	case "info":
+		icon = "ℹ"
+	case "success":
+		icon = "✓"
+	case "warning":
+		icon = "⚠"
+	case "error", "danger":
+		icon = "✕"
+	}
+	var lines []string
+	if title := v.Arg(1).Text(); title != "" {
+		lines = append(lines, truncVis(r.styled("▎", code)+" "+r.styled(icon+" "+title, "1"), width))
+	}
+	for _, bl := range r.render(v.Arg(2), width-2) {
+		lines = append(lines, truncVis(r.styled("▎", code)+" "+bl, width))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, r.styled("▎", code))
+	}
+	return lines
+}
+
+func (r *Renderer) tagLine(v *Value, width int) string {
+	label := v.Arg(0).Text()
+	if label == "" {
+		label = "Tag"
+	}
+	variant := "neutral"
+	for _, a := range v.Arr[1:] {
+		switch a.Text() {
+		case "danger", "success", "warning", "info", "neutral", "primary":
+			variant = a.Text()
+		}
+	}
+	code := "38;5;244"
+	switch variant {
+	case "danger":
+		code = "38;5;203"
+	case "success":
+		code = "38;5;84"
+	case "warning":
+		code = "38;5;214"
+	case "info":
+		code = "38;5;81"
+	case "primary":
+		code = "1;7"
+	}
+	return truncVis(r.styled("[ "+label+" ]", code), width)
+}
+
+func (r *Renderer) modalLines(v *Value, width int) []string {
+	if !truthy(v.Arg(1)) {
+		return nil
+	}
+	titleV := &Value{Kind: KindCall, Str: "TextContent", Arr: []*Value{v.Arg(0), strVal("large-heavy")}}
+	kids := []*Value{titleV}
+	kids = append(kids, arrItems(v.Arg(2))...)
+	card := &Value{Kind: KindCall, Str: "Card", Arr: []*Value{
+		{Kind: KindArray, Arr: kids}, strVal("elevated"), strVal("column"), numVal(1),
+	}}
+	return r.render(card, width)
+}
+
+func (r *Renderer) sliderLines(v *Value, width int) []string {
+	label := ""
+	var nums []float64
+	for _, a := range v.Arr {
+		if a == nil {
+			continue
+		}
+		if a.Kind == KindString && label == "" {
+			label = a.Str
+		} else if a.Kind == KindNumber {
+			nums = append(nums, a.Num)
+		}
+	}
+	value, min, max := 0.0, 0.0, 100.0
+	if len(nums) >= 1 {
+		value = nums[0]
+	}
+	if len(nums) >= 2 {
+		min = nums[1]
+	}
+	if len(nums) >= 3 {
+		max = nums[2]
+	}
+	if max <= min {
+		max = min + 1
+	}
+	pct := (value - min) / (max - min)
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 1 {
+		pct = 1
+	}
+	prefix := ""
+	if label != "" {
+		prefix = label + " "
+	}
+	suffix := " " + strconv.Itoa(int(math.Round(pct*100))) + "%"
+	trackW := width - visLen(prefix) - visLen(suffix)
+	if trackW < 10 {
+		trackW = 10
+	}
+	filled := int(math.Round(pct * float64(trackW-1)))
+	var b strings.Builder
+	for i := 0; i < trackW; i++ {
+		switch {
+		case i < filled:
+			b.WriteRune('━')
+		case i == filled:
+			b.WriteRune('●')
+		default:
+			b.WriteRune('─')
+		}
+	}
+	return []string{truncVis(prefix+b.String()+suffix, width)}
+}
+
+func findArrayArg(v *Value) *Value {
+	for _, a := range v.Arr {
+		if a != nil && a.Kind == KindArray {
+			return a
+		}
+	}
+	return nil
+}
+
+func selectedValues(v *Value) map[string]bool {
+	out := map[string]bool{}
+	var arrs []*Value
+	for _, a := range v.Arr {
+		if a != nil && a.Kind == KindArray {
+			arrs = append(arrs, a)
+		}
+	}
+	if len(arrs) > 1 {
+		for _, e := range arrs[len(arrs)-1].Arr {
+			out[e.Text()] = true
+		}
+		return out
+	}
+	if len(v.Arr) > 1 {
+		if last := v.Arr[len(v.Arr)-1]; last != nil && last.Kind == KindString {
+			out[last.Str] = true
+		}
+	}
+	return out
+}
+
+func itemChecked(it *Value, selected map[string]bool) bool {
+	if it != nil && it.Kind == KindCall {
+		if b := it.Arg(2); b != nil && b.Kind == KindBool {
+			return b.Bool
+		}
+	}
+	return selected[itemValue(it)]
+}
+
+func (r *Renderer) groupItemLine(it *Value, selected map[string]bool, kind string) string {
+	label := itemLabel(it)
+	checked := itemChecked(it, selected)
+	switch kind {
+	case "radio":
+		if checked {
+			return "◉ " + label
+		}
+		return "○ " + label
+	case "switch":
+		if checked {
+			return r.styled("●", "38;5;84") + " " + label + r.styled(" (on)", "2")
+		}
+		return "○ " + label + r.styled(" (off)", "2")
+	default:
+		if checked {
+			return "☑ " + label
+		}
+		return "☐ " + label
+	}
+}
+
+func (r *Renderer) groupLines(v *Value, width int, kind string) []string {
+	items := arrItems(findArrayArg(v))
+	sel := selectedValues(v)
+	var lines []string
+	for _, it := range items {
+		lines = append(lines, truncVis(r.groupItemLine(it, sel, kind), width))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, r.styled("(no options)", "2"))
+	}
+	return lines
+}
+
+func (r *Renderer) imageLines(v *Value, width int) []string {
+	url := v.Arg(0).Text()
+	alt := v.Arg(1).Text()
+	if alt == "" {
+		alt = "image"
+	}
+	line := "▣ " + alt
+	if url != "" {
+		line += " — " + url
+	}
+	return []string{r.styled(truncVis(line, width), "90")}
+}
+
+func (r *Renderer) codeBlockLines(v *Value, width int) []string {
+	var lines []string
+	for _, cl := range strings.Split(v.Arg(0).Text(), "\n") {
+		lines = append(lines, truncVis(r.styled("│", "38;5;81")+" "+cl, width))
+	}
+	return lines
+}
+
+func (r *Renderer) listLines(v *Value, width int, numbered bool) []string {
+	var items []*Value
+	if arr := findArrayArg(v); arr != nil {
+		items = arr.Arr
+	} else {
+		items = v.Arr
+	}
+	var lines []string
+	for i, it := range items {
+		marker := "• "
+		if numbered {
+			marker = fmt.Sprintf("%d. ", i+1)
+		}
+		bl := r.render(it, width-visLen(marker))
+		if len(bl) == 0 {
+			lines = append(lines, truncVis(marker, width))
+			continue
+		}
+		for j, cl := range bl {
+			prefix := marker
+			if j > 0 {
+				prefix = strings.Repeat(" ", visLen(marker))
+			}
+			lines = append(lines, truncVis(prefix+cl, width))
+		}
+	}
+	return lines
+}
+
+func (r *Renderer) skeletonLines(v *Value, width int) []string {
+	n := int(numArg(v.Arg(0), 3))
+	if n < 1 {
+		n = 1
+	}
+	if n > 10 {
+		n = 10
+	}
+	fracs := []float64{1, 0.7, 0.45, 0.85, 0.6}
+	var lines []string
+	for i := 0; i < n; i++ {
+		w := int(float64(width) * fracs[i%len(fracs)])
+		lines = append(lines, r.styled(strings.Repeat("▒", w), "90"))
+	}
+	return lines
+}
+
+func (r *Renderer) labelLines(v *Value, width int) []string {
+	var lines []string
+	for _, l := range wrapText(v.Arg(0).Text(), width) {
+		lines = append(lines, r.styled(l, "1"))
+	}
+	return lines
+}
+
+func (r *Renderer) iconTextLines(v *Value, width int) []string {
+	text := strings.TrimSpace(v.Arg(0).Text() + " " + v.Arg(1).Text())
+	var lines []string
+	for _, l := range wrapText(text, width) {
+		lines = append(lines, l)
+	}
+	return lines
+}
+
+// cellText renders a table cell, showing Tag values as pills.
+func cellText(v *Value) string {
+	if v != nil && v.Kind == KindCall && v.Str == "Tag" {
+		return "[ " + v.Arg(0).Text() + " ]"
+	}
+	return v.Text()
 }

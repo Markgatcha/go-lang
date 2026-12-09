@@ -64,11 +64,16 @@ func TestDashboardRenderTableAndChart(t *testing.T) {
 	}
 }
 
-func TestMissingRefRendersPlaceholder(t *testing.T) {
+func TestMissingRefInArrayOmitted(t *testing.T) {
 	p := parseAll(t, "root = Stack([nope])\n")
 	out := NewRenderer(40, false).RenderParser(p)
-	if !strings.Contains(out, "(waiting for nope)") {
-		t.Errorf("missing placeholder not rendered:\n%s", out)
+	if strings.Contains(out, "nope") {
+		t.Errorf("unresolved array ref should be omitted while streaming:\n%s", out)
+	}
+	p2 := parseAll(t, "root = TextContent(nope)\n")
+	out2 := NewRenderer(40, false).RenderParser(p2)
+	if strings.Contains(out2, "nope") {
+		t.Errorf("unresolved direct ref should render empty, not its name:\n%s", out2)
 	}
 }
 

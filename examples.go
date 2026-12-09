@@ -11,3 +11,8 @@ var SignupExample []byte
 //
 //go:embed examples/dashboard.lang
 var DashboardExample []byte
+
+// ReposExample is the reactive searchable/sortable table pattern from the OpenUI docs.
+//
+//go:embed examples/repos.lang
+var ReposExample []byte

@@ -14,11 +14,18 @@ Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
 You need Go 1.27 or newer (the current stable Go line). There are no other dependencies.
 
+The demo honors NO_COLOR and TERM=dumb, and auto-detects its width
+from COLUMNS when -width is not given.
+
     # animated streaming demo: a sign-up form appears line by line
     go run ./cmd/go-lang
 
     # dashboard demo with tabs, a table, and a bar chart
     go run ./cmd/go-lang -demo dashboard
+
+    # reactive pattern from the OpenUI docs: $variables, Query fallback,
+    # @Filter/@Sort/@Count, ternary empty state, sorted table
+    go run ./cmd/go-lang -demo repos
 
     # render a file once (static frame)
     go run ./cmd/go-lang -once -file examples/dashboard.lang
@@ -39,8 +46,24 @@ Build a binary:
      calls, strings, numbers, booleans, null, arrays, objects,
      references, and actions such as @ToAssistant("...").
    - Forward references are allowed; references resolve against all
-     assignments received so far. Missing references render as a
-     "waiting for ..." placeholder instead of crashing.
+     assignments received so far. While streaming, unresolved
+     references inside arrays are omitted (per the OpenUI Lang spec)
+     instead of showing placeholder noise; missing direct values
+     render empty.
+   - Reactive state: a statement whose name starts with $ declares a
+     variable with a default (for example $days = "7"). Any expression
+     can read it, and Parser.SetVariable re-evaluates every reader,
+     mirroring the reference renderer's two-way input binding.
+   - Expressions: operators (+, -, *, /, %, ==, !=, <, <=, >, >=, &&,
+     ||, !), ternaries (cond ? a : b), member access (sorted.name
+     plucks a column), and indexing (rows[0]) are evaluated at render
+     time, including string concatenation ("Showing " + $days).
+   - Builtins: @Count, @Sum, @Avg, @Min, @Max, @First, @Last, @Filter,
+     @Sort, @Round, @Abs, @Floor, @Ceil, and @Each (row templates such
+     as @Each(rows, "t", Tag(t.priority, ...))) run at render time.
+     Query(...) and Mutation(...) evaluate to their declared fallback
+     when no host tool provider is configured, so data-driven patterns
+     render out of the box.
    - Reliability: a malformed line is recorded and skipped, so one bad
      statement never blocks the rest of the stream.
 
@@ -62,7 +85,17 @@ Build a binary:
      right-alignment (row-major arrays are also accepted).
    - BarChart renders scaled bar rows from labels plus a number array,
      per-series arrays, or {label, data} objects.
-   - Divider and Spacer render a rule and blank space.
+   - CardHeader (title + subtitle), Metric (KPI value, label, and trend),
+     Callout (info/success/warning/error), Tag pills, and Modal
+     (renders only when its visibility argument is truthy).
+   - LineChart plots series as an ASCII line plot with axis labels;
+     BarChart renders scaled bars. Both accept a plain number array,
+     per-series arrays, or {label, data} objects.
+   - Slider, CheckBoxGroup, RadioGroup, and SwitchGroup (with
+     CheckBoxItem/RadioItem/SwitchItem rows) render selected state.
+   - Image, CodeBlock, ListBlock/ListItem, Steps, Skeleton loading
+     bars, Label, IconText, and InlineHeader.
+   - Divider and Separator render a rule; Spacer renders blank space.
    - Unknown components fall back to a labelled generic rendering of
      their arguments, so new Lang components degrade gracefully.
 
@@ -76,6 +109,7 @@ target other surfaces (for example Unity UI Toolkit in C#, or HTML).
     p := oui.NewParser()
     p.Feed(chunk)              // call as stream chunks arrive
     frame := oui.NewRenderer(80, true).RenderParser(p)
+    p.SetVariable("days", "30")    // re-evaluates every $days reader
 
 ## Performance
 
@@ -97,6 +131,7 @@ Checked-in benchmarks guard the hot paths:
   Input and Select fields, Enter on buttons dispatching @ToAssistant.
 - Scrolling for content taller than the terminal, and mouse support.
 - A second target using the same AST (HTML export; Unity C# port).
+- Host tool providers for Query/Mutation (today they render their fallback).
 
 ## Links
 
