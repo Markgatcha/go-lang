@@ -194,65 +194,106 @@ func MergeStatements(previous, latest string) string {
 // String returns the value serialized back to OpenUI Lang source. It is a
 // faithful round-trip for parsed programs (used by MergeStatements).
 func (v *Value) String() string {
+	var b strings.Builder
+	writeLang(&b, v)
+	return b.String()
+}
+
+func writeLang(b *strings.Builder, v *Value) {
 	if v == nil {
-		return "null"
+		b.WriteString("null")
+		return
 	}
 	switch v.Kind {
 	case KindString:
-		return quoteLang(v.Str)
+		b.WriteString(quoteLang(v.Str))
 	case KindNumber:
-		return strconv.FormatFloat(v.Num, 'f', -1, 64)
+		b.WriteString(strconv.FormatFloat(v.Num, 'f', -1, 64))
 	case KindBool:
 		if v.Bool {
-			return "true"
+			b.WriteString("true")
+		} else {
+			b.WriteString("false")
 		}
-		return "false"
 	case KindNull:
-		return "null"
+		b.WriteString("null")
 	case KindRef:
-		return v.Str
+		b.WriteString(v.Str)
 	case KindArray:
-		parts := make([]string, 0, len(v.Arr))
-		for _, e := range v.Arr {
-			parts = append(parts, e.String())
-		}
-		return "[" + strings.Join(parts, ", ") + "]"
-	case KindObject:
-		parts := make([]string, 0, len(v.ObjKeys))
-		for _, k := range v.ObjKeys {
-			key := k
-			if !isIdentText(k) {
-				key = quoteLang(k)
+		b.WriteByte('[')
+		for i, e := range v.Arr {
+			if i > 0 {
+				b.WriteString(", ")
 			}
-			parts = append(parts, key+": "+v.Obj[k].String())
+			writeLang(b, e)
 		}
-		return "{" + strings.Join(parts, ", ") + "}"
+		b.WriteByte(']')
+	case KindObject:
+		b.WriteByte('{')
+		for i, k := range v.ObjKeys {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			if isIdentText(k) {
+				b.WriteString(k)
+			} else {
+				b.WriteString(quoteLang(k))
+			}
+			b.WriteString(": ")
+			writeLang(b, v.Obj[k])
+		}
+		b.WriteByte('}')
 	case KindCall:
-		parts := make([]string, 0, len(v.Arr))
-		for _, a := range v.Arr {
-			parts = append(parts, a.String())
+		b.WriteString(v.Str)
+		b.WriteByte('(')
+		for i, a := range v.Arr {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			writeLang(b, a)
 		}
-		return v.Str + "(" + strings.Join(parts, ", ") + ")"
+		b.WriteByte(')')
 	case KindBinary:
-		return "(" + v.Left.String() + " " + v.Str + " " + v.Right.String() + ")"
+		b.WriteByte('(')
+		writeLang(b, v.Left)
+		b.WriteByte(' ')
+		b.WriteString(v.Str)
+		b.WriteByte(' ')
+		writeLang(b, v.Right)
+		b.WriteByte(')')
 	case KindUnary:
-		return v.Str + "(" + v.Left.String() + ")"
+		b.WriteString(v.Str)
+		b.WriteByte('(')
+		writeLang(b, v.Left)
+		b.WriteByte(')')
 	case KindTernary:
-		return v.Cond.String() + " ? " + v.Then.String() + " : " + v.Else.String()
+		writeLang(b, v.Cond)
+		b.WriteString(" ? ")
+		writeLang(b, v.Then)
+		b.WriteString(" : ")
+		writeLang(b, v.Else)
 	case KindMember:
-		return parenTarget(v.Left) + "." + v.Str
+		writeLangTarget(b, v.Left)
+		b.WriteByte('.')
+		b.WriteString(v.Str)
 	case KindIndex:
-		return parenTarget(v.Left) + "[" + v.Right.String() + "]"
+		writeLangTarget(b, v.Left)
+		b.WriteByte('[')
+		writeLang(b, v.Right)
+		b.WriteByte(']')
+	default:
+		b.WriteString("null")
 	}
-	return "null"
 }
 
-func parenTarget(v *Value) string {
-	s := v.String()
-	if v != nil && (v.Kind == KindTernary) {
-		return "(" + s + ")"
+func writeLangTarget(b *strings.Builder, v *Value) {
+	if v != nil && v.Kind == KindTernary {
+		b.WriteByte('(')
+		writeLang(b, v)
+		b.WriteByte(')')
+		return
 	}
-	return s
+	writeLang(b, v)
 }
 
 func isIdentText(s string) bool {

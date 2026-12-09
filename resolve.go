@@ -222,17 +222,16 @@ func numericList(v *Value) []float64 {
 }
 
 func evalBinary(v *Value, assigns, bindings map[string]*Value, tools map[string]ToolFunc, depth int) *Value {
+	if v.Str == "+" {
+		if leaves, ok := flattenPlus(v); ok {
+			return evalPlusLeaves(leaves, assigns, bindings, tools, depth)
+		}
+	}
 	l := resolve(v.Left, assigns, bindings, tools, depth+1)
 	r := resolve(v.Right, assigns, bindings, tools, depth+1)
 	switch v.Str {
 	case "+":
-		if (l != nil && l.Kind == KindString) || (r != nil && r.Kind == KindString) {
-			return strVal(l.Text() + r.Text())
-		}
-		if l != nil && r != nil && l.Kind == KindArray && r.Kind == KindArray {
-			return &Value{Kind: KindArray, Arr: append(slices.Clone(l.Arr), r.Arr...)}
-		}
-		return numVal(numOf(l) + numOf(r))
+		return plusValues(l, r)
 	case "-":
 		return numVal(numOf(l) - numOf(r))
 	case "*":
@@ -446,4 +445,93 @@ func resolveCall(v *Value, assigns, bindings map[string]*Value, tools map[string
 		}
 		return out
 	}
+}
+
+// flattenPlus collects the leaves of a left/right-deep + tree in order.
+// Long concatenation chains (a + b + c + ...) evaluate in a single
+// builder pass instead of copying the accumulator string at every
+// binary node, which is quadratic in the chain length.
+func flattenPlus(v *Value) ([]*Value, bool) {
+	var out []*Value
+	var walk func(x *Value)
+	walk = func(x *Value) {
+		if x != nil && x.Kind == KindBinary && x.Str == "+" {
+			walk(x.Left)
+			walk(x.Right)
+			return
+		}
+		out = append(out, x)
+	}
+	walk(v)
+	if len(out) < 3 {
+		return nil, false
+	}
+	return out, true
+}
+
+func evalPlusLeaves(leaves []*Value, assigns, bindings map[string]*Value, tools map[string]ToolFunc, depth int) *Value {
+	resolved := make([]*Value, 0, len(leaves))
+	for _, leaf := range leaves {
+		resolved = append(resolved, resolve(leaf, assigns, bindings, tools, depth+1))
+	}
+	for _, rv := range resolved {
+		if rv == nil {
+			continue
+		}
+		switch rv.Kind {
+		case KindString, KindNumber, KindBool, KindNull:
+		default:
+			return foldPlus(resolved)
+		}
+	}
+	var sb strings.Builder
+	var num float64
+	isStr := false
+	started := false
+	for _, rv := range resolved {
+		if rv == nil {
+			continue
+		}
+		if !isStr && rv.Kind == KindNumber {
+			num += rv.Num
+			started = true
+			continue
+		}
+		if !isStr {
+			if started {
+				sb.WriteString(strconv.FormatFloat(num, 'f', -1, 64))
+			}
+			isStr = true
+		}
+		sb.WriteString(rv.Text())
+	}
+	if !isStr {
+		return numVal(num)
+	}
+	return strVal(sb.String())
+}
+
+func foldPlus(resolved []*Value) *Value {
+	var acc *Value
+	for _, rv := range resolved {
+		if acc == nil {
+			acc = rv
+			continue
+		}
+		acc = plusValues(acc, rv)
+	}
+	if acc == nil {
+		return numVal(0)
+	}
+	return acc
+}
+
+func plusValues(l, r *Value) *Value {
+	if (l != nil && l.Kind == KindString) || (r != nil && r.Kind == KindString) {
+		return strVal(l.Text() + r.Text())
+	}
+	if l != nil && r != nil && l.Kind == KindArray && r.Kind == KindArray {
+		return &Value{Kind: KindArray, Arr: append(slices.Clone(l.Arr), r.Arr...)}
+	}
+	return numVal(numOf(l) + numOf(r))
 }
