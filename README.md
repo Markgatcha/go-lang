@@ -17,7 +17,14 @@ You need Go 1.27 or newer. There are no other dependencies.
 go run ./cmd/go-lang
 ```
 
-That plays a sign-up form streaming in line by line. More demos:
+That plays a sign-up form streaming in line by line. Or install the
+command once the repo is published:
+
+```bash
+go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
+```
+
+More demos:
 
 ```bash
 go run ./cmd/go-lang -demo dashboard   # KPIs, tabs, table, bar chart, slider
