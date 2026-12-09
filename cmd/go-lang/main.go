@@ -101,8 +101,11 @@ func main() {
 		src = oui.DashboardExample
 	case strings.EqualFold(*demo, "repos"):
 		src = oui.ReposExample
-	default:
+	case strings.EqualFold(*demo, "signup"), *demo == "":
 		src = oui.SignupExample
+	default:
+		fmt.Fprintf(os.Stderr, "go-lang: unknown demo %q (try -list)\n", *demo)
+		os.Exit(2)
 	}
 
 	if *once {
