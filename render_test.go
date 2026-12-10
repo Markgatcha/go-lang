@@ -2,6 +2,7 @@ package golang
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -106,5 +107,41 @@ func TestDividerAndSpacer(t *testing.T) {
 	}
 	if lines[2] != "" || lines[3] != "" || lines[4] != "B" {
 		t.Errorf("spacer lines wrong: %q", lines)
+	}
+}
+
+func TestVisLenSkipsANSISequences(t *testing.T) {
+	for input, want := range map[string]int{
+		"plain":                   5,
+		"\x1b[1mhi\x1b[0m":        2,
+		"\x1b[38;5;214m│\x1b[0m":  1,
+		"\x1b[1;4mTitle\x1b[0m  ": 7,
+		"a\x1b[38;5;81mb\x1b[0mc": 3,
+	} {
+		if got := visLen(input); got != want {
+			t.Errorf("visLen(%q) = %d, want %d", input, got, want)
+		}
+	}
+}
+
+var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func TestColorRenderRightBorderAligns(t *testing.T) {
+	src, err := os.ReadFile("examples/signup.lang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewParser()
+	p.Feed(string(src))
+	p.Finish()
+	out := NewRenderer(72, true).RenderParser(p)
+	lines := strings.Split(out, "\n")
+	// First 15 lines are the card; every one must be exactly 72 visible
+	// columns so the right border lines up regardless of styling.
+	for i := 0; i < 15 && i < len(lines); i++ {
+		stripped := ansiPattern.ReplaceAllString(lines[i], "")
+		if n := len([]rune(stripped)); n != 72 {
+			t.Errorf("card line %d visible width = %d, want 72: %q", i, n, stripped)
+		}
 	}
 }

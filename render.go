@@ -88,20 +88,20 @@ func (r *Renderer) styled(s, code string) string {
 
 // visLen counts visible runes, ignoring ANSI escape sequences.
 // It scans bytes and counts only UTF-8 leading bytes, avoiding rune
-// decoding on the render hot path.
+// decoding on the render hot path. CSI sequences (ESC [ ... final) are
+// consumed whole: parameter bytes (digits, ';') are not visible, and
+// '[' itself is an intermediate byte, not the final byte.
 func visLen(s string) int {
 	n := 0
-	inEsc := false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if inEsc {
-			if c >= 0x40 && c <= 0x7e {
-				inEsc = false
-			}
-			continue
-		}
 		if c == 0x1b {
-			inEsc = true
+			if i+1 < len(s) && s[i+1] == '[' {
+				i += 2
+				for i < len(s) && !(s[i] >= 0x40 && s[i] <= 0x7e) {
+					i++
+				}
+			}
 			continue
 		}
 		if c&0xc0 != 0x80 {
@@ -134,24 +134,37 @@ func truncVis(s string, width int) string {
 	}
 	var b strings.Builder
 	vis := 0
-	inEsc := false
-	for _, c := range s {
-		if inEsc {
-			b.WriteRune(c)
-			if c >= '@' && c <= '~' {
-				inEsc = false
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
+				j++
 			}
+			if j < len(s) {
+				j++
+			}
+			b.WriteString(s[i:j])
+			i = j
 			continue
 		}
-		if c == 0x1b {
-			inEsc = true
-			b.WriteRune(c)
-			continue
+		size := 1
+		switch {
+		case c >= 0xf0:
+			size = 4
+		case c >= 0xe0:
+			size = 3
+		case c >= 0xc0:
+			size = 2
+		}
+		if i+size > len(s) {
+			size = len(s) - i
 		}
 		if vis >= width-1 {
 			break
 		}
-		b.WriteRune(c)
+		b.WriteString(s[i : i+size])
+		i += size
 		vis++
 	}
 	b.WriteString("...")
