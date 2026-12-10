@@ -189,7 +189,7 @@ func (r *Renderer) lineChartLines(v *Value, width int) []string {
 			grid[i][j] = ' '
 		}
 	}
-	markers := []rune{'●', '▲', '■', '◆', '⬟', '⬢'}
+	markers := []rune{'*', '+', 'o', 'x', '#', '@'}
 	for si, s := range series {
 		n := len(s.vals)
 		if n == 0 {

@@ -562,17 +562,17 @@ func (r *Renderer) selectLines(v *Value, width int) []string {
 		display = "Select"
 		placeholder = true
 	}
-	lines := []string{r.fieldLine(display+" ▾", width, placeholder)}
+	lines := []string{r.fieldLine(display+" v", width, placeholder)}
 	for i, it := range items {
 		if i >= 5 {
 			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
 			break
 		}
 		label := itemLabel(it)
-		marker := "◦"
+		marker := "-"
 		code := "2"
 		if itemValue(it) == selected || label == selected {
-			marker = "▸"
+			marker = ">"
 			code = "1"
 		}
 		lines = append(lines, r.styled(truncVis("  "+marker+" "+label, width), code))
@@ -590,7 +590,7 @@ func (r *Renderer) buttonLine(v *Value, width int) string {
 	}
 	prefix := "  "
 	if focused {
-		prefix = "▶ "
+		prefix = "> "
 	}
 	text := prefix + "[ " + label + " ]"
 	if variant == "primary" {
@@ -898,23 +898,23 @@ func (r *Renderer) calloutLines(v *Value, width int) []string {
 	icon := "•"
 	switch variant {
 	case "info":
-		icon = "ℹ"
+		icon = "i"
 	case "success":
-		icon = "✓"
+		icon = "+"
 	case "warning":
-		icon = "⚠"
+		icon = "!"
 	case "error", "danger":
-		icon = "✕"
+		icon = "x"
 	}
 	var lines []string
 	if title := v.Arg(1).Text(); title != "" {
-		lines = append(lines, truncVis(r.styled("▎", code)+" "+r.styled(icon+" "+title, "1"), width))
+		lines = append(lines, truncVis(r.styled("|", code)+" "+r.styled(icon+" "+title, "1"), width))
 	}
 	for _, bl := range r.render(v.Arg(2), width-2) {
-		lines = append(lines, truncVis(r.styled("▎", code)+" "+bl, width))
+		lines = append(lines, truncVis(r.styled("|", code)+" "+bl, width))
 	}
 	if len(lines) == 0 {
-		lines = append(lines, r.styled("▎", code))
+		lines = append(lines, r.styled("|", code))
 	}
 	return lines
 }
@@ -1009,7 +1009,7 @@ func (r *Renderer) sliderLines(v *Value, width int) []string {
 		case i < filled:
 			b.WriteRune('━')
 		case i == filled:
-			b.WriteRune('●')
+			b.WriteRune('O')
 		default:
 			b.WriteRune('─')
 		}
@@ -1063,19 +1063,19 @@ func (r *Renderer) groupItemLine(it *Value, selected map[string]bool, kind strin
 	switch kind {
 	case "radio":
 		if checked {
-			return "◉ " + label
+			return "(*) " + label
 		}
-		return "○ " + label
+		return "( ) " + label
 	case "switch":
 		if checked {
-			return r.styled("●", "38;5;84") + " " + label + r.styled(" (on)", "2")
+			return r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
 		}
-		return "○ " + label + r.styled(" (off)", "2")
+		return "( ) " + label + r.styled(" (off)", "2")
 	default:
 		if checked {
-			return "☑ " + label
+			return "[x] " + label
 		}
-		return "☐ " + label
+		return "[ ] " + label
 	}
 }
 
@@ -1098,9 +1098,9 @@ func (r *Renderer) imageLines(v *Value, width int) []string {
 	if alt == "" {
 		alt = "image"
 	}
-	line := "▣ " + alt
+	line := "" + alt
 	if url != "" {
-		line += " — " + url
+		line += " - " + url
 	}
 	return []string{r.styled(truncVis(line, width), "90")}
 }
@@ -1122,7 +1122,7 @@ func (r *Renderer) listLines(v *Value, width int, numbered bool) []string {
 	}
 	var lines []string
 	for i, it := range items {
-		marker := "• "
+		marker := "- "
 		if numbered {
 			marker = fmt.Sprintf("%d. ", i+1)
 		}
@@ -1173,7 +1173,7 @@ func (r *Renderer) iconTextLines(v *Value, width int) []string {
 	if len(v.Arr) >= 4 && v.Arg(3) != nil && v.Arg(3).Kind == KindString {
 		text := v.Arg(3).Str
 		if sub := v.Arg(4); sub != nil && sub.Kind == KindString && sub.Str != "" {
-			text += " — " + sub.Str
+			text += " - " + sub.Str
 		}
 		return wrapText(text, width)
 	}

@@ -32,7 +32,7 @@ func TestModalHiddenAndShown(t *testing.T) {
 
 func TestLineChartRender(t *testing.T) {
 	out := parseRender(t, "root = LineChart([\"Mon\", \"Tue\", \"Wed\"], [10, 30, 20], \"line\", \"Day\", \"Count\", 6)\n")
-	for _, want := range []string{"●", "30", "Mon"} {
+	for _, want := range []string{"*", "30", "Mon"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("line chart missing %q:\n%s", want, out)
 		}
@@ -40,13 +40,13 @@ func TestLineChartRender(t *testing.T) {
 }
 
 func TestSliderAndGroups(t *testing.T) {
-	if out := parseRender(t, "root = Slider(\"Volume\", 42, 0, 100)\n"); !strings.Contains(out, "Volume") || !strings.Contains(out, "42%") || !strings.Contains(out, "●") {
+	if out := parseRender(t, "root = Slider(\"Volume\", 42, 0, 100)\n"); !strings.Contains(out, "Volume") || !strings.Contains(out, "42%") || !strings.Contains(out, "O") {
 		t.Errorf("slider:\n%s", out)
 	}
-	if out := parseRender(t, "root = CheckBoxGroup(\"opts\", [\"a\", \"b\"], [\"b\"])\n"); !strings.Contains(out, "☑ b") || !strings.Contains(out, "☐ a") {
+	if out := parseRender(t, "root = CheckBoxGroup(\"opts\", [\"a\", \"b\"], [\"b\"])\n"); !strings.Contains(out, "[x] b") || !strings.Contains(out, "[ ] a") {
 		t.Errorf("checkbox group:\n%s", out)
 	}
-	if out := parseRender(t, "root = RadioGroup(\"r\", [\"x\", \"y\"], \"y\")\n"); !strings.Contains(out, "◉ y") {
+	if out := parseRender(t, "root = RadioGroup(\"r\", [\"x\", \"y\"], \"y\")\n"); !strings.Contains(out, "(*) y") {
 		t.Errorf("radio group:\n%s", out)
 	}
 	if out := parseRender(t, "root = SwitchGroup(\"s\", [SwitchItem(\"wifi\", \"Wi-Fi\", true), SwitchItem(\"bt\", \"Bluetooth\", false)])\n"); !strings.Contains(out, "Wi-Fi") || !strings.Contains(out, "(on)") || !strings.Contains(out, "(off)") {
@@ -61,7 +61,7 @@ func TestImageCodeListSkeletonSeparator(t *testing.T) {
 	if out := parseRender(t, "root = CodeBlock(\"package main\")\n"); !strings.Contains(out, "package main") {
 		t.Errorf("code block:\n%s", out)
 	}
-	if out := parseRender(t, "root = ListBlock([\"one\", \"two\"])\n"); !strings.Contains(out, "• one") || !strings.Contains(out, "• two") {
+	if out := parseRender(t, "root = ListBlock([\"one\", \"two\"])\n"); !strings.Contains(out, "- one") || !strings.Contains(out, "- two") {
 		t.Errorf("list:\n%s", out)
 	}
 	if out := parseRender(t, "root = Skeleton(2)\n"); !strings.Contains(out, "▒") {

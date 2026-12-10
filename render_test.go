@@ -38,7 +38,7 @@ func TestSignupRender(t *testing.T) {
 	if submit < 0 || cancel < 0 || submit > cancel {
 		t.Errorf("expected Submit before Cancel in row; submit=%d cancel=%d\n%s", submit, cancel, out)
 	}
-	if !strings.Contains(out, "▶") {
+	if !strings.Contains(out, ">") {
 		t.Errorf("expected focused button marker\n%s", out)
 	}
 }
