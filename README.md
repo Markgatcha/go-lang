@@ -190,6 +190,16 @@ Pathological inputs (deep nesting, 20k-term concatenation chains,
 Feed LLM-sized chunks for best throughput: byte-at-a-time feeding is
 supported and correct, but re-attempts the partial statement per byte.
 
+## Debugging
+
+When a program renders wrong, start with `-inspect` (errors with
+hints, unresolved/orphan names, queries, state, tree outline),
+`-trace` (per-chunk diagnostics on stderr while streaming), and
+`-json` (canonical result for scripts). In Go, `WithTrace(os.Stderr)`
+gives the same trace, and every `Error` carries a fix-it `Hint`.
+Full playbook: [docs/DEBUGGING.md](docs/DEBUGGING.md) · How the
+engine is put together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
 ## Development
 
 ```bash
