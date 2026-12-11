@@ -497,6 +497,20 @@ func computeHitMap(result *Result, width int, color bool, focus int) ([]string, 
 func stripANSI(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == 'P' {
+			// DCS (Sixel): drop the whole sequence.
+			j := i + 2
+			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == '\\') {
+				j++
+			}
+			if j+1 < len(s) {
+				j += 2
+			} else {
+				j = len(s)
+			}
+			i = j
+			continue
+		}
 		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
 			j := i + 2
 			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {

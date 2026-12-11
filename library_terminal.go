@@ -93,16 +93,34 @@ func TerminalLibrary() *Library {
 	add("OptionCards", req("name"), opt("type"), opt("items"), opt("rules"), opt("defaultValue"))
 	add("Carousel", req("children"))
 	add("MarkDownRenderer", req("textMarkdown"), opt("variant"))
+	add("EntityList", opt("rows"), opt("size"), opt("header"), opt("footer"))
+	add("SnippetCardItem", opt("id"), req("lhs"), opt("rhs"))
+	add("SnippetCardBlock", req("items"), opt("layout"), opt("responsive"), opt("action"), opt("gap"))
+	add("OverviewCardItem", opt("id"), req("top"), opt("bottom"))
+	add("OverviewCardBlock", req("items"), opt("layout"), opt("responsive"), opt("action"), opt("gap"))
+	add("ContextCardItem", opt("id"), req("title"), opt("body"), opt("bgColor"), opt("bgImageSrc"), opt("bgImageAlt"))
+	add("ContextCardBlock", req("items"), opt("layout"), opt("responsive"), opt("action"), opt("gap"))
+	add("CompositeCardItem", opt("id"), opt("header"), opt("body"), opt("footer"))
+	add("CompositeCardBlock", req("items"), opt("layout"), opt("responsive"), opt("action"), opt("gap"))
+	add("VisualCardItem", req("body"), opt("id"), opt("bgImageSrc"), opt("tag"), opt("bgImageAlt"))
+	add("VisualCardBlock", req("items"), opt("layout"), opt("responsive"), opt("action"), opt("gap"))
+	add("Slice", req("category"), req("value"))
+	add("Point", req("x"), req("y"), opt("z"))
+	add("RadarChart", req("labels"), req("series"))
+	add("RadialChart", req("labels"), req("values"))
+	add("ScatterChart", req("datasets"), opt("xLabel"), opt("yLabel"))
+	add("ScatterSeries", req("name"), req("points"))
 
 	lib.Groups = []ComponentGroup{
 		{Name: "Layout", Components: []string{"Stack", "Card", "CardHeader", "Header", "Modal", "Divider", "Separator", "Spacer"}},
 		{Name: "Text", Components: []string{"TextContent", "Text", "BoldText", "TextCallout", "MarkDownRenderer", "TagBlock", "Label", "IconText", "InlineHeader", "CodeBlock", "Icon"}},
 		{Name: "Layout sections", Components: []string{"Accordion", "AccordionItem", "Carousel"}},
 		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons", "Chips", "ChipItem", "IconButton", "OptionCards", "OptionCard"}},
-		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "HorizontalBarChart", "PieChart", "AreaChart", "SingleStackedBarChart", "Series", "Metric", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough"}},
+		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "HorizontalBarChart", "PieChart", "AreaChart", "SingleStackedBarChart", "Series", "RadarChart", "RadialChart", "ScatterChart", "ScatterSeries", "Metric", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough"}},
 		{Name: "Feedback", Components: []string{"Callout", "Tag", "Skeleton"}},
 		{Name: "Media and lists", Components: []string{"Image", "ImageBlock", "ImageGallery", "ImageText", "ImageTextLarge", "ListBlock", "ListItem", "Steps", "StepsItem"}},
 		{Name: "Navigation", Components: []string{"Tabs", "TabItem"}},
+		{Name: "Cards", Components: []string{"SnippetCardBlock", "SnippetCardItem", "OverviewCardBlock", "OverviewCardItem", "ContextCardBlock", "ContextCardItem", "CompositeCardBlock", "CompositeCardItem", "VisualCardBlock", "VisualCardItem", "EntityList", "Slice", "Point"}},
 	}
 	lib.names = lib.Names()
 	return lib

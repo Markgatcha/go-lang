@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -508,6 +509,12 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.pieLines(e, width)
 	case "AreaChart":
 		return r.lineChartLinesMode(e, width, true)
+	case "RadarChart":
+		return r.radarChartLines(e, width)
+	case "RadialChart":
+		return r.radialChartLines(e, width)
+	case "ScatterChart":
+		return r.scatterChartLines(e, width)
 	case "ImageBlock":
 		return r.imageBlockLines(e, width)
 	case "ImageGallery":
@@ -526,6 +533,32 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.carouselLines(e, width)
 	case "MarkDownRenderer":
 		return r.markdownLines(e, width)
+	case "EntityList":
+		return r.entityListLines(e, width)
+	case "SnippetCardBlock":
+		return r.cardBlockLines(e, width, "SnippetCardItem")
+	case "SnippetCardItem":
+		return r.snippetItemLines(e, width)
+	case "OverviewCardBlock":
+		return r.cardBlockLines(e, width, "OverviewCardItem")
+	case "OverviewCardItem":
+		return r.overviewItemLines(e, width)
+	case "ContextCardBlock":
+		return r.cardBlockLines(e, width, "ContextCardItem")
+	case "ContextCardItem":
+		return r.contextItemLines(e, width)
+	case "CompositeCardBlock":
+		return r.cardBlockLines(e, width, "CompositeCardItem")
+	case "CompositeCardItem":
+		return r.compositeItemLines(e, width)
+	case "VisualCardBlock":
+		return r.cardBlockLines(e, width, "VisualCardItem")
+	case "VisualCardItem":
+		return r.visualItemLines(e, width)
+	case "Slice":
+		return r.sliceLines(e, width)
+	case "Point":
+		return r.pointLines(e, width)
 	case "Skeleton":
 		return r.skeletonLines(e, width)
 	case "Label":
@@ -1051,6 +1084,15 @@ func (r *Renderer) imageLines(e *Element, width int) []string {
 	src := e.String("src")
 	if r.Color && src != "" {
 		if img, err := loadImage(src); err == nil {
+			// Sixel where the terminal supports it (Windows
+			// Terminal via WT_SESSION, WezTerm/foot, or an explicit
+			// GO_LANG_SIXEL=1); half-blocks elsewhere. GO_LANG_SIXEL=0
+			// always forces half-blocks.
+			if sixelEligible() && width >= 16 {
+				if lines, ok := sixelLines(img, width*8); ok {
+					return lines
+				}
+			}
 			if lines, ok := imageBlockLines(img, width); ok {
 				return lines
 			}
@@ -1289,6 +1331,15 @@ func visLen(s string) int {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == 0x1b {
+			if i+1 < len(s) && s[i+1] == 'P' {
+				// DCS (Sixel): zero width; skip to ST (ESC \).
+				i += 2
+				for i+1 < len(s) && !(s[i] == 0x1b && s[i+1] == '\\') {
+					i++
+				}
+				i++
+				continue
+			}
 			if i+1 < len(s) && s[i+1] == '[' {
 				i += 2
 				for i < len(s) && !(s[i] >= 0x40 && s[i] <= 0x7e) {
@@ -1346,6 +1397,21 @@ func truncVis(s string, width int) string {
 			}
 			if j < len(s) {
 				j++
+			}
+			b.WriteString(s[i:j])
+			i = j
+			continue
+		}
+		if c == 0x1b && i+1 < len(s) && s[i+1] == 'P' {
+			// DCS (Sixel): copy through untouched, zero width.
+			j := i + 2
+			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == '\\') {
+				j++
+			}
+			if j+1 < len(s) {
+				j += 2
+			} else {
+				j = len(s)
 			}
 			b.WriteString(s[i:j])
 			i = j
@@ -1529,4 +1595,20 @@ func walkAnyFocus(v any, visit func(*Element)) {
 			walkAnyFocus(item, visit)
 		}
 	}
+}
+
+// sixelEligible reports whether this terminal environment likely
+// understands Sixel graphics.
+func sixelEligible() bool {
+	switch os.Getenv("GO_LANG_SIXEL") {
+	case "1":
+		return true
+	case "0":
+		return false
+	}
+	// NOTE: Windows Terminal also advertises via WT_SESSION, but
+	// it shears long DCS streams (it wraps them mid-sequence), so
+	// Sixel there is opt-in only via GO_LANG_SIXEL=1 above.
+	tp := os.Getenv("TERM_PROGRAM")
+	return tp == "WezTerm" || tp == "foot"
 }

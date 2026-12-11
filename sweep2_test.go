@@ -16,8 +16,8 @@ var upstreamStandard82 = []string{
 
 func TestStandardComponentCoverage(t *testing.T) {
 	lib := golang.TerminalLibrary()
-	if len(lib.Components) != 68 {
-		t.Fatalf("terminal components = %d, want 68", len(lib.Components))
+	if len(lib.Components) != 85 {
+		t.Fatalf("terminal components = %d, want 85", len(lib.Components))
 	}
 	have := map[string]bool{}
 	for _, c := range lib.Components {
@@ -29,8 +29,8 @@ func TestStandardComponentCoverage(t *testing.T) {
 			covered++
 		}
 	}
-	if covered != 63 {
-		t.Fatalf("standard coverage = %d/82, want 63", covered)
+	if covered != 80 {
+		t.Fatalf("standard coverage = %d/82, want 80", covered)
 	}
 }
 

@@ -7,13 +7,23 @@ LLM emits), builds the component tree statement by statement as the stream
 arrives, and draws it as native terminal UI - cards, forms, KPIs, tables,
 charts, tabs, and buttons - updating live while the answer streams.
 
+```text
+root = Stack([title, chart])
+title = TextContent("Launch week")
+chart = BarChart(["Mon", "Tue"], [Series("Signups", [42, 67])])
+```
+
+↓ streamed into the terminal, live ↓
+
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
-**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **68 components (63 of the 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
+**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **85 components (80 of the 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
 
-[![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.27+-blue.svg?style=flat-square)](go.mod) [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg?style=flat-square)]() [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
 ![demo](docs/demo.gif)
+
+▶ [Watch the 4K demo](https://x.com/hitvdrs_rblx/status/2131507802333990995) · [Liveboard demo](docs/ARCHITECTURE.md)
 
 ## Quickstart
 
@@ -24,7 +34,7 @@ go run ./cmd/go-lang
 ```
 
 That plays a sign-up form streaming in line by line. Or install the
-command once the repo is published:
+command:
 
 ```bash
 go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
@@ -220,7 +230,7 @@ See `CONTRIBUTING.md` before sending changes.
 - Raw-terminal interaction: arrow-key focus, typing into fields, Enter
   dispatching `@ToAssistant`/`@Set` (the `Actions` API is ready for hosts).
 - Scrolling for content taller than the terminal, and mouse support.
-- More LibrarySpec components (44 today) and more built-in host tools.
+- The last 2 standard components (EditableTable, DatePicker) and more built-in host tools.
 - A Unity C# port of the terminal renderer (same AST; HTML export shipped).
 
 ## Links

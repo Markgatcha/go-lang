@@ -387,6 +387,12 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		return htmlPie(e)
 	case "AreaChart":
 		return renderHTMLBars(e, state, true)
+	case "RadarChart":
+		return htmlRadar(e)
+	case "RadialChart":
+		return htmlRadial(e)
+	case "ScatterChart":
+		return htmlScatter(e)
 	case "ImageBlock":
 		return htmlImageBlock(e)
 	case "ImageGallery":
@@ -405,6 +411,32 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		return htmlCarousel(e, state)
 	case "MarkDownRenderer":
 		return htmlMarkdown(e)
+	case "EntityList":
+		return htmlEntityList(e, state)
+	case "SnippetCardBlock":
+		return htmlCardBlock(e, state, "SnippetCardItem")
+	case "SnippetCardItem":
+		return htmlSnippetItem(e)
+	case "OverviewCardBlock":
+		return htmlCardBlock(e, state, "OverviewCardItem")
+	case "OverviewCardItem":
+		return htmlOverviewItem(e)
+	case "ContextCardBlock":
+		return htmlCardBlock(e, state, "ContextCardItem")
+	case "ContextCardItem":
+		return htmlContextItem(e)
+	case "CompositeCardBlock":
+		return htmlCardBlock(e, state, "CompositeCardItem")
+	case "CompositeCardItem":
+		return htmlCompositeItem(e, state)
+	case "VisualCardBlock":
+		return htmlCardBlock(e, state, "VisualCardItem")
+	case "VisualCardItem":
+		return htmlVisualItem(e)
+	case "Slice":
+		return htmlSlice(e)
+	case "Point":
+		return htmlPoint(e)
 	default:
 		return renderHTMLGeneric(e, state)
 	}
