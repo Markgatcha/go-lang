@@ -60,6 +60,7 @@ func main() {
 		htmlPath   = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
 		jsonOut    = flag.Bool("json", false, "print the result as JSON after rendering")
 		liveURL    = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
+		toolsFlag  = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest)")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -84,6 +85,9 @@ func main() {
 	lib := oui.TerminalLibrary()
 	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
 	parser := oui.NewParser(lib)
+	if *toolsFlag {
+		parser = oui.NewParser(lib, oui.WithTools(oui.BuiltinTools()))
+	}
 
 	if *liveURL != "" && *stdin {
 		fmt.Fprintln(os.Stderr, "go-lang: -live needs a -demo or -file source, not stdin")
@@ -139,11 +143,18 @@ func main() {
 	}
 
 	var parseOpts []oui.Option
-	if *liveURL != "" {
+	if *liveURL != "" || *toolsFlag {
 		tools := map[string]oui.ToolFunc{}
-		for _, q := range oui.Parse(string(src), lib).Queries {
-			if !q.Mutation {
-				tools[q.Tool] = oui.HTTPTool(*liveURL)
+		if *toolsFlag {
+			for name, fn := range oui.BuiltinTools() {
+				tools[name] = fn
+			}
+		}
+		if *liveURL != "" {
+			for _, q := range oui.Parse(string(src), lib).Queries {
+				if !q.Mutation {
+					tools[q.Tool] = oui.HTTPTool(*liveURL)
+				}
 			}
 		}
 		if len(tools) > 0 {
