@@ -1,0 +1,7 @@
+# Pin LF everywhere: Windows autocrlf checkout otherwise turns
+# fixture inputs CRLF, which leaks \r into string literals and
+# breaks conformance (grammar/004-comment-strip) on windows CI.
+* text=auto eol=lf
+*.png binary
+*.mp4 binary
+*.exe binary
