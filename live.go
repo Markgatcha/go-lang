@@ -42,7 +42,7 @@ func HTTPToolClient(client *http.Client, url string) ToolFunc {
 // fetchJSONValue GETs url, decodes the JSON body, and wraps a
 // top-level array as {"rows": [...]}. Errors panic (the tool
 // boundary recovers them as runtime errors with query fallback).
-func fetchJSONValue(client *http.Client, url, toolName string) any {
+func fetchJSONRaw(client *http.Client, url, toolName string) any {
 	req, rerr := http.NewRequest(http.MethodGet, url, nil)
 	if rerr != nil {
 		panic(fmt.Errorf("http tool %s: %w", toolName, rerr))
@@ -63,6 +63,11 @@ func fetchJSONValue(client *http.Client, url, toolName string) any {
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 		panic(fmt.Errorf("http tool %s: decode: %w", toolName, err))
 	}
+	return decoded
+}
+
+func fetchJSONValue(client *http.Client, url, toolName string) any {
+	decoded := fetchJSONRaw(client, url, toolName)
 	if arr, ok := decoded.([]any); ok {
 		o := NewObject()
 		o.Set("rows", toObjectValue(arr))
@@ -114,14 +119,16 @@ func argFloat(args *Object, name string) (float64, bool) {
 //   - open_meteo: {latitude, longitude} -> forecast object with
 //     current_weather
 //   - xkcd_latest: {} -> latest xkcd comic object
+//   - hackernews_top: {limit} -> rows of HN story objects
+//     (title, score, by, url)
 //
 // Programs declare matching fallbacks, so offline runs still show
 // the declared data when an endpoint is unreachable.
 func BuiltinTools() map[string]ToolFunc {
-	return builtinToolsBase("https://api.github.com", "https://api.open-meteo.com", "https://xkcd.com")
+	return builtinToolsBase("https://api.github.com", "https://api.open-meteo.com", "https://xkcd.com", "https://hacker-news.firebaseio.com")
 }
 
-func builtinToolsBase(ghBase, meteoBase, xkcdBase string) map[string]ToolFunc {
+func builtinToolsBase(ghBase, meteoBase, xkcdBase, hnBase string) map[string]ToolFunc {
 	return map[string]ToolFunc{
 		"github_repos": EndpointTool(nil, func(args *Object) string {
 			user := argString(args, "user")
@@ -142,6 +149,29 @@ func builtinToolsBase(ghBase, meteoBase, xkcdBase string) map[string]ToolFunc {
 		"xkcd_latest": EndpointTool(nil, func(args *Object) string {
 			return xkcdBase + "/info.0.json"
 		}),
+		"hackernews_top": func(name string, args *Object) any {
+			limit := 10
+			if v, ok := argFloat(args, "limit"); ok && v > 0 {
+				limit = int(v)
+			}
+			if limit > 20 {
+				limit = 20
+			}
+			idsRaw := fetchJSONRaw(http.DefaultClient, hnBase+"/v0/topstories.json", name)
+			ids, _ := idsRaw.([]any)
+			rows := []any{}
+			for i := 0; i < limit && i < len(ids); i++ {
+				id := int(anyNum(ids[i], 0))
+				if id <= 0 {
+					continue
+				}
+				item := fetchJSONRaw(http.DefaultClient, hnBase+"/v0/item/"+strconv.Itoa(id)+".json", name)
+				rows = append(rows, toObjectValue(item))
+			}
+			o := NewObject()
+			o.Set("rows", rows)
+			return o
+		},
 	}
 }
 

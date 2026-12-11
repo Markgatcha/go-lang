@@ -478,6 +478,54 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.listItemLines(e, width)
 	case "Steps":
 		return r.listLines(e, width, true)
+	case "Text":
+		return r.textLineLines(e, width, false)
+	case "BoldText":
+		return r.textLineLines(e, width, true)
+	case "TextCallout":
+		return r.textCalloutLines(e, width)
+	case "TagBlock":
+		return r.tagBlockLines(e, width)
+	case "Chips":
+		return r.chipsLines(e, width, focused)
+	case "ChipItem":
+		return []string{truncVis(r.chipLine(e, false, focused), width)}
+	case "IconButton":
+		return []string{r.iconButtonLine(e, width, focused)}
+	case "Accordion":
+		return r.accordionLines(e, width)
+	case "AccordionItem":
+		return r.accordionItemLines(e, width, true)
+	case "MetricIndicatorInline":
+		return []string{truncVis(r.metricIndicatorLine(e), width)}
+	case "MetricIndicatorWithStrikethrough":
+		return r.metricIndicatorLines(e, width)
+	case "HorizontalBarChart":
+		return r.barLines(e, width)
+	case "PieChart":
+		return r.pieLines(e, width)
+	case "SingleStackedBarChart":
+		return r.pieLines(e, width)
+	case "AreaChart":
+		return r.lineChartLinesMode(e, width, true)
+	case "ImageBlock":
+		return r.imageBlockLines(e, width)
+	case "ImageGallery":
+		return r.imageGalleryLines(e, width)
+	case "ImageText":
+		return r.imageTextLines(e, width, false)
+	case "ImageTextLarge":
+		return r.imageTextLines(e, width, true)
+	case "StepsItem":
+		return []string{truncVis("- "+e.String("title")+" - "+e.String("details"), width)}
+	case "OptionCard":
+		return []string{truncVis(r.optionCardLine(e, false), width)}
+	case "OptionCards":
+		return r.optionCardsLines(e, width, focused)
+	case "Carousel":
+		return r.carouselLines(e, width)
+	case "MarkDownRenderer":
+		return r.markdownLines(e, width)
 	case "Skeleton":
 		return r.skeletonLines(e, width)
 	case "Label":
@@ -1387,7 +1435,7 @@ type FocusInfo struct {
 
 func isFocusableType(t string) bool {
 	switch t {
-	case "Input", "TextArea", "Select", "Button", "Slider",
+	case "Input", "TextArea", "Select", "Button", "IconButton", "Slider", "Chips", "OptionCards",
 		"CheckBoxGroup", "RadioGroup", "SwitchGroup",
 		"CheckBoxItem", "RadioItem", "SwitchItem":
 		return true
@@ -1397,7 +1445,7 @@ func isFocusableType(t string) bool {
 
 func isGroupType(t string) bool {
 	switch t {
-	case "CheckBoxGroup", "RadioGroup", "SwitchGroup":
+	case "CheckBoxGroup", "RadioGroup", "SwitchGroup", "Chips", "OptionCards":
 		return true
 	}
 	return false

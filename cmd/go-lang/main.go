@@ -180,6 +180,10 @@ func main() {
 		src = oui.ReposExample
 	case strings.EqualFold(*demo, "live"):
 		src = oui.LiveExample
+	case strings.EqualFold(*demo, "liveboard"):
+		src = oui.LiveboardExample
+	case strings.EqualFold(*demo, "gallery"):
+		src = oui.GalleryExample
 	case strings.EqualFold(*demo, "signup"), *demo == "":
 		src = oui.SignupExample
 	default:

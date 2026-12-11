@@ -359,6 +359,52 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 			n = 0
 		}
 		return fmt.Sprintf("<div style=\"height:%dpx\"></div>", n)
+	case "Text":
+		return htmlTextLine(e, false)
+	case "BoldText":
+		return htmlTextLine(e, true)
+	case "TextCallout":
+		return htmlTextCallout(e)
+	case "TagBlock":
+		return htmlTagBlock(e)
+	case "Chips":
+		return htmlChips(e, state)
+	case "ChipItem":
+		return htmlChipItem(e)
+	case "IconButton":
+		return htmlIconButton(e)
+	case "Accordion":
+		return htmlAccordionHTML(e, state)
+	case "AccordionItem":
+		return htmlAccordionItemHTML(e, state, true)
+	case "MetricIndicatorInline":
+		return htmlMetricIndicator(e, false)
+	case "MetricIndicatorWithStrikethrough":
+		return htmlMetricIndicator(e, true)
+	case "HorizontalBarChart":
+		return renderHTMLBars(e, state, false)
+	case "PieChart", "SingleStackedBarChart":
+		return htmlPie(e)
+	case "AreaChart":
+		return renderHTMLBars(e, state, true)
+	case "ImageBlock":
+		return htmlImageBlock(e)
+	case "ImageGallery":
+		return htmlImageGallery(e)
+	case "ImageText":
+		return htmlImageText(e, false)
+	case "ImageTextLarge":
+		return htmlImageText(e, true)
+	case "StepsItem":
+		return "<li><strong>" + str("title") + "</strong> " + htmlEsc(e.String("details")) + "</li>"
+	case "OptionCard":
+		return htmlOptionCardLine(e, false)
+	case "OptionCards":
+		return htmlOptionCards(e)
+	case "Carousel":
+		return htmlCarousel(e, state)
+	case "MarkDownRenderer":
+		return htmlMarkdown(e)
 	default:
 		return renderHTMLGeneric(e, state)
 	}

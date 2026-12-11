@@ -9,7 +9,7 @@ charts, tabs, and buttons - updating live while the answer streams.
 
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
-**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **44 components** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
+**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **68 components (63 of the 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
@@ -81,12 +81,13 @@ for that edit).
 | Area | Components |
 | --- | --- |
 | Layout | `Stack`, `Card`, `CardHeader`, `Modal`, `Divider`/`Separator`, `Spacer` |
-| Text | `TextContent`, `Label`, `IconText`, `InlineHeader`, `CodeBlock` |
-| Forms | `Form`, `FormControl`, `Input`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows) |
-| Data | `Table`/`Col`, `BarChart`, `LineChart`, `Metric`, `Series` (chart helper) |
+| Text | `TextContent`, `Text`, `BoldText`, `TextCallout`, `MarkDownRenderer`, `Label`, `IconText`, `InlineHeader`, `CodeBlock` |
+| Forms | `Form`, `FormControl`, `Input`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows), `Chips`/`ChipItem`, `IconButton`, `OptionCards`/`OptionCard` |
+| Data | `Table`/`Col`, `BarChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `PieChart`, `SingleStackedBarChart`, `Metric`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough`, `Series` (chart helper) |
 | Feedback | `Callout`, `Tag`, `Skeleton` |
 | Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
-| Media & lists | `Image` (truecolor half-block rendering for local/HTTP PNG/JPEG/GIF, alt-text fallback), `ListBlock`/`ListItem`, `Steps` |
+| Media & lists | `Image`, `ImageBlock`, `ImageGallery`, `ImageText`, `ImageTextLarge` (truecolor half-block rendering for local/HTTP PNG/JPEG/GIF, alt-text fallback), `ListBlock`/`ListItem`, `Steps`/`StepsItem` |
+| Sections | `Accordion`/`AccordionItem`, `Carousel`, `TagBlock` |
 
 Language support:
 

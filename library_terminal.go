@@ -66,14 +66,42 @@ func TerminalLibrary() *Library {
 	add("Divider")
 	add("Separator")
 	add("Spacer", opt("count"))
+	// Standard-library additions (upstream @openuidev/react-ui shapes):
+	// dedicated terminal rendering for each lives in render.go /
+	// components_extra.go; HTML counterparts in html.go.
+	add("Text", opt("variant"), req("value"), opt("subtext"), opt("subtextVariant"), opt("size"))
+	add("BoldText", opt("variant"), req("value"), opt("subtext"), opt("subtextVariant"), opt("size"))
+	add("TextCallout", opt("variant"), opt("title"), opt("description"))
+	add("TagBlock", req("tags"), opt("size"))
+	add("Chips", req("name"), opt("type"), opt("items"), opt("rules"), opt("defaultValue"))
+	add("ChipItem", req("value"), req("label"), opt("icon"), opt("disabled"))
+	add("IconButton", req("name"), req("icon"), opt("action"), opt("variant"), opt("size"), opt("shape"))
+	add("Accordion", req("items"))
+	add("AccordionItem", req("value"), req("trigger"), req("content"))
+	add("MetricIndicatorInline", req("value"), opt("subtext"), opt("trend"))
+	add("MetricIndicatorWithStrikethrough", req("value"), opt("subtext"), opt("previousValue"), opt("trend"))
+	add("HorizontalBarChart", req("labels"), req("series"), opt("variant"), opt("xLabel"), opt("yLabel"), opt("height"))
+	add("PieChart", req("labels"), req("values"), opt("variant"), opt("appearance"))
+	add("AreaChart", req("labels"), req("series"), opt("variant"), opt("xLabel"), opt("yLabel"), opt("height"))
+	add("SingleStackedBarChart", req("labels"), req("values"))
+	add("ImageBlock", req("src"), opt("alt"))
+	add("ImageGallery", req("images"))
+	add("ImageText", req("src"), opt("alt"), req("title"), opt("subtitle"), opt("bold"), opt("layout"), opt("imageSize"))
+	add("ImageTextLarge", req("src"), opt("alt"), req("title"), opt("subtitle"), opt("bold"))
+	add("StepsItem", req("title"), req("details"))
+	add("OptionCard", req("value"), req("title"), opt("subtitle"), opt("topContent"), opt("disabled"))
+	add("OptionCards", req("name"), opt("type"), opt("items"), opt("rules"), opt("defaultValue"))
+	add("Carousel", req("children"))
+	add("MarkDownRenderer", req("textMarkdown"), opt("variant"))
 
 	lib.Groups = []ComponentGroup{
 		{Name: "Layout", Components: []string{"Stack", "Card", "CardHeader", "Header", "Modal", "Divider", "Separator", "Spacer"}},
-		{Name: "Text", Components: []string{"TextContent", "Label", "IconText", "InlineHeader", "CodeBlock", "Icon"}},
-		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons"}},
-		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "Series", "Metric"}},
+		{Name: "Text", Components: []string{"TextContent", "Text", "BoldText", "TextCallout", "MarkDownRenderer", "TagBlock", "Label", "IconText", "InlineHeader", "CodeBlock", "Icon"}},
+		{Name: "Layout sections", Components: []string{"Accordion", "AccordionItem", "Carousel"}},
+		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons", "Chips", "ChipItem", "IconButton", "OptionCards", "OptionCard"}},
+		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "HorizontalBarChart", "PieChart", "AreaChart", "SingleStackedBarChart", "Series", "Metric", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough"}},
 		{Name: "Feedback", Components: []string{"Callout", "Tag", "Skeleton"}},
-		{Name: "Media and lists", Components: []string{"Image", "ListBlock", "ListItem", "Steps"}},
+		{Name: "Media and lists", Components: []string{"Image", "ImageBlock", "ImageGallery", "ImageText", "ImageTextLarge", "ListBlock", "ListItem", "Steps", "StepsItem"}},
 		{Name: "Navigation", Components: []string{"Tabs", "TabItem"}},
 	}
 	lib.names = lib.Names()

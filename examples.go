@@ -21,3 +21,13 @@ var ReposExample []byte
 //
 //go:embed examples/live.lang
 var LiveExample []byte
+
+// LiveboardExample combines every built-in live tool in one program.
+//
+//go:embed examples/liveboard.lang
+var LiveboardExample []byte
+
+// GalleryExample renders every terminal-library component.
+//
+//go:embed examples/gallery.lang
+var GalleryExample []byte

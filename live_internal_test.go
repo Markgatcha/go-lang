@@ -18,12 +18,21 @@ func TestBuiltinTools(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("{\"current_weather\":{\"temperature\":21}}"))
 	})
+	mux.HandleFunc("/v0/topstories.json", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("[101,102,103]"))
+	})
+	mux.HandleFunc("/v0/item/101.json", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{\"title\":\"Story One\",\"score\":42,\"by\":\"alice\"}"))
+	})
+	mux.HandleFunc("/v0/item/102.json", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{\"title\":\"Story Two\",\"score\":7,\"by\":\"bob\"}"))
+	})
 	mux.HandleFunc("/info.0.json", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{\"num\":1,\"title\":\"First\"}"))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	tools := builtinToolsBase(srv.URL, srv.URL, srv.URL)
+	tools := builtinToolsBase(srv.URL, srv.URL, srv.URL, srv.URL)
 
 	args := NewObject()
 	args.Set("user", "u1")
@@ -58,6 +67,30 @@ func TestBuiltinTools(t *testing.T) {
 	}
 	if title, _ := res.(*Object).Get("title"); title != "First" {
 		t.Errorf("xkcd title = %v, want First", title)
+	}
+
+	hargs := NewObject()
+	hargs.Set("limit", float64(2))
+	resHN, err := callTool(tools["hackernews_top"], "hackernews_top", hargs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hnObj, ok := resHN.(*Object)
+	if !ok {
+		t.Fatalf("hackernews_top result type %T, want *Object", resHN)
+	}
+	if rowsV, _ := hnObj.Get("rows"); true {
+		rows, isList := rowsV.([]any)
+		if !isList || len(rows) != 2 {
+			t.Fatalf("hn rows = %v, want 2 stories", rowsV)
+		}
+		first, isObj := rows[0].(*Object)
+		if !isObj {
+			t.Fatalf("hn row type %T, want *Object", rows[0])
+		}
+		if title, _ := first.Get("title"); title != "Story One" {
+			t.Errorf("hn first title = %v, want Story One", title)
+		}
 	}
 
 	// Missing required arg: recovered as a tool error (fallback path).

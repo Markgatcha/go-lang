@@ -1,0 +1,5 @@
+weather = Query("open_meteo", {latitude: 38.8, longitude: -77.2}, {current_weather: {temperature: 21}})
+repos = Query("github_repos", {user: "Markgatcha"}, {rows: []})
+hn = Query("hackernews_top", {limit: 5}, {rows: []})
+comic = Query("xkcd_latest", {}, {title: "", img: ""})
+root = Stack([CardHeader("Liveboard", "zero-key live data: github + weather + hacker news + xkcd (try -tools)"), Metric("Temp (C)", weather.current_weather.temperature), ImageBlock(comic.img, comic.title), Table([Col("Repo", repos.rows.name), Col("Stars", repos.rows.stargazers_count, "number")]), Table([Col("HN story", hn.rows.title), Col("Points", hn.rows.score, "number")])], "column", 1)

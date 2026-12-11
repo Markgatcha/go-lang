@@ -53,6 +53,8 @@ func writeDemos(w io.Writer) {
 	fmt.Fprintln(w, "  dashboard   KPIs, tabs, table, bar chart, slider")
 	fmt.Fprintln(w, "  repos       reactive $variables + @Filter/@Sort table")
 	fmt.Fprintln(w, "  live        live Query via -live URL (stdlib HTTP host tool)")
+	fmt.Fprintln(w, "  liveboard   github + weather + hacker news + xkcd image (needs -tools)")
+	fmt.Fprintln(w, "  gallery     every terminal-library component in one program")
 	fmt.Fprintln(w, "Example files: examples/signup.lang, examples/dashboard.lang, examples/repos.lang")
 }
 

@@ -170,6 +170,10 @@ func (r *Renderer) seriesLines(e *Element, width int) []string {
 }
 
 func (r *Renderer) lineChartLines(e *Element, width int) []string {
+	return r.lineChartLinesMode(e, width, false)
+}
+
+func (r *Renderer) lineChartLinesMode(e *Element, width int, fill bool) []string {
 	labels, series := parseChartAny(r, e.Get("labels"), e.Get("series"))
 	points := 0
 	for _, s := range series {
@@ -245,6 +249,11 @@ func (r *Renderer) lineChartLines(e *Element, width int) []string {
 				dy = dotRows - 1
 			}
 			grid[dy][dx] = true
+			if fill {
+				for fy := dy + 1; fy < dotRows; fy++ {
+					grid[fy][dx] = true
+				}
+			}
 			_ = si
 		}
 		for cr := 0; cr < cellRows; cr++ {
