@@ -127,10 +127,24 @@ func writeElementOutline(b *strings.Builder, e *oui.Element, depth int) {
 
 // exitWithSummary prints the summary line (and inspection report when
 // requested) and exits with the summary status code.
-func exitWithSummary(result *oui.Result, bytes int, inspect bool) {
+func exitWithSummary(result *oui.Result, bytes int, inspect bool, htmlPath string, jsonOut bool) {
 	code := summary(result, bytes)
 	if inspect {
 		fmt.Print(formatInspect(result, bytes))
+	}
+	if jsonOut && result != nil {
+		if jb, err := result.JSON(); err == nil {
+			fmt.Println(string(jb))
+		}
+	}
+	if htmlPath != "" && result != nil {
+		html := oui.RenderHTML(result)
+		if htmlPath == "-" {
+			fmt.Print(html)
+		} else if err := os.WriteFile(htmlPath, []byte(html), 0644); err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang: write html:", err)
+			code = 1
+		}
 	}
 	os.Exit(code)
 }

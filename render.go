@@ -13,11 +13,13 @@ import (
 // (or any compatible LibrarySpec): components are dispatched by their
 // library type name and props are read by name.
 type Renderer struct {
-	Width       int
-	Color       bool
-	MaxLines    int // when > 0, output is truncated to this many lines
-	buttonCount int
-	state       map[string]any
+	Width      int
+	Color      bool
+	MaxLines   int // when > 0, output is truncated to this many lines
+	FocusIndex int // -1 (default) = legacy first-button focus; >=0 focuses that focusable
+	focusCount int
+	legacySeen bool
+	state      map[string]any
 }
 
 // RendererOption configures a Renderer. See NewRenderer.
@@ -29,6 +31,12 @@ func WithMaxLines(n int) RendererOption {
 	return func(r *Renderer) { r.MaxLines = n }
 }
 
+// WithFocusIndex focuses the i-th focusable element (see Focusables)
+// during rendering, for example for accessibility tours.
+func WithFocusIndex(i int) RendererOption {
+	return func(r *Renderer) { r.FocusIndex = i }
+}
+
 // NewRenderer returns a Renderer for the given terminal width (<=0 means
 // 72). Widths below 8 are clamped to 8.
 func NewRenderer(width int, color bool, opts ...RendererOption) *Renderer {
@@ -38,7 +46,7 @@ func NewRenderer(width int, color bool, opts ...RendererOption) *Renderer {
 	if width < 8 {
 		width = 8
 	}
-	r := &Renderer{Width: width, Color: color}
+	r := &Renderer{Width: width, Color: color, FocusIndex: -1}
 	for _, opt := range opts {
 		opt(r)
 	}
@@ -86,7 +94,8 @@ func (r *Renderer) renderLines(result *Result) []string {
 }
 
 func (r *Renderer) renderRoot(root *Element) []string {
-	r.buttonCount = 0
+	r.focusCount = 0
+	r.legacySeen = false
 	if root == nil {
 		return []string{"(waiting for OpenUI Lang...)"}
 	}
@@ -327,6 +336,17 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 	if e.Unknown {
 		return r.genericLines(e, width)
 	}
+	focused := false
+	if isFocusableType(e.Type) {
+		idx := r.focusCount
+		r.focusCount++
+		if r.FocusIndex >= 0 {
+			focused = idx == r.FocusIndex
+		} else if e.Type == "Button" && !r.legacySeen {
+			r.legacySeen = true
+			focused = true
+		}
+	}
 	switch e.Type {
 	case "Stack":
 		dir := e.String("direction")
@@ -381,13 +401,13 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 		}
 		return lines
 	case "Input":
-		return []string{r.inputLine(e, width)}
+		return []string{r.inputLine(e, width, focused)}
 	case "TextArea":
-		return r.textAreaLines(e, width)
+		return r.textAreaLines(e, width, focused)
 	case "Select":
-		return r.selectLines(e, width)
+		return r.selectLines(e, width, focused)
 	case "Button":
-		return []string{r.buttonLine(e, width)}
+		return []string{r.buttonLine(e, width, focused)}
 	case "Buttons":
 		return r.buttonsLines(e, width)
 	case "Tabs":
@@ -409,19 +429,19 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 	case "Modal":
 		return r.modalLines(e, width)
 	case "Slider":
-		return r.sliderLines(e, width)
+		return r.sliderLines(e, width, focused)
 	case "CheckBoxGroup":
-		return r.groupLines(e, width, "checkbox")
+		return r.groupLines(e, width, "checkbox", focused)
 	case "RadioGroup":
-		return r.groupLines(e, width, "radio")
+		return r.groupLines(e, width, "radio", focused)
 	case "SwitchGroup":
-		return r.groupLines(e, width, "switch")
+		return r.groupLines(e, width, "switch", focused)
 	case "CheckBoxItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "checkbox"), width)}
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "checkbox", focused), width)}
 	case "RadioItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "radio"), width)}
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "radio", focused), width)}
 	case "SwitchItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "switch"), width)}
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "switch", focused), width)}
 	case "Image":
 		return r.imageLines(e, width)
 	case "CodeBlock":
@@ -594,12 +614,16 @@ func (r *Renderer) formLines(e *Element, width int) []string {
 	return lines
 }
 
-func (r *Renderer) fieldLine(display string, width int, placeholder bool) string {
+func (r *Renderer) fieldLine(display string, width int, placeholder bool, focused bool) string {
 	innerW := width - 4
 	if innerW < 8 {
 		innerW = 8
 	}
-	line := "[ " + fitVis(display, innerW) + " ]"
+	left, right := "[ ", " ]"
+	if focused {
+		left, right = "> ", " <"
+	}
+	line := left + fitVis(display, innerW) + right
 	if placeholder {
 		return r.styled(line, "2")
 	}
@@ -629,12 +653,12 @@ func (r *Renderer) inputDisplay(e *Element) (string, bool) {
 	return "input", true
 }
 
-func (r *Renderer) inputLine(e *Element, width int) string {
+func (r *Renderer) inputLine(e *Element, width int, focused bool) string {
 	display, placeholder := r.inputDisplay(e)
-	return r.fieldLine(display, width, placeholder)
+	return r.fieldLine(display, width, placeholder, focused)
 }
 
-func (r *Renderer) textAreaLines(e *Element, width int) []string {
+func (r *Renderer) textAreaLines(e *Element, width int, focused bool) []string {
 	rows := int(numProp(e, "rows", 3))
 	if rows < 1 {
 		rows = 1
@@ -643,14 +667,14 @@ func (r *Renderer) textAreaLines(e *Element, width int) []string {
 		rows = 8
 	}
 	display, placeholder := r.inputDisplay(e)
-	lines := []string{r.fieldLine(display, width, placeholder)}
+	lines := []string{r.fieldLine(display, width, placeholder, focused)}
 	for i := 1; i < rows; i++ {
-		lines = append(lines, r.fieldLine("", width, false))
+		lines = append(lines, r.fieldLine("", width, false, false))
 	}
 	return lines
 }
 
-func (r *Renderer) selectLines(e *Element, width int) []string {
+func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 	items := anyList(e.Get("items"))
 	selected := r.anyText(e.Get("value"))
 	display := selected
@@ -666,7 +690,7 @@ func (r *Renderer) selectLines(e *Element, width int) []string {
 		display = "Select"
 		placeholder = true
 	}
-	lines := []string{r.fieldLine(display+" v", width, placeholder)}
+	lines := []string{r.fieldLine(display+" v", width, placeholder, focused)}
 	for i, it := range items {
 		if i >= 5 {
 			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
@@ -684,9 +708,7 @@ func (r *Renderer) selectLines(e *Element, width int) []string {
 	return lines
 }
 
-func (r *Renderer) buttonLine(e *Element, width int) string {
-	focused := r.buttonCount == 0
-	r.buttonCount++
+func (r *Renderer) buttonLine(e *Element, width int, focused bool) string {
 	label := e.String("label")
 	variant := e.String("variant")
 	if label == "" {
@@ -723,7 +745,10 @@ func (r *Renderer) buttonsLines(e *Element, width int) []string {
 	}
 	parts := make([]string, 0, len(buttons))
 	for _, b := range buttons {
-		parts = append(parts, r.buttonLine(b, width))
+		bl := r.renderElement(b, width)
+		if len(bl) > 0 {
+			parts = append(parts, bl[0])
+		}
 	}
 	return []string{truncVis(strings.Join(parts, " "), width)}
 }
@@ -844,7 +869,7 @@ func anyElements(elems []*Element) []any {
 	return out
 }
 
-func (r *Renderer) sliderLines(e *Element, width int) []string {
+func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	label := e.String("label")
 	value := numProp(e, "value", 0)
 	min := numProp(e, "min", 0)
@@ -869,13 +894,17 @@ func (r *Renderer) sliderLines(e *Element, width int) []string {
 		trackW = 10
 	}
 	filled := int(math.Round(pct * float64(trackW-1)))
+	thumb := 'O'
+	if focused {
+		thumb = '*'
+	}
 	var b strings.Builder
 	for i := 0; i < trackW; i++ {
 		switch {
 		case i < filled:
 			b.WriteRune('━')
 		case i == filled:
-			b.WriteRune('O')
+			b.WriteRune(thumb)
 		default:
 			b.WriteRune('─')
 		}
@@ -901,34 +930,42 @@ func itemChecked(r *Renderer, it any, selected map[string]bool) bool {
 	return selected[itemValueAny(r, it)]
 }
 
-func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string) string {
+func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string, focused bool) string {
 	label := itemLabelAny(r, it)
 	checked := itemChecked(r, it, selected)
+	var line string
 	switch kind {
 	case "radio":
 		if checked {
-			return "(*) " + label
+			line = "(*) " + label
+		} else {
+			line = "( ) " + label
 		}
-		return "( ) " + label
 	case "switch":
 		if checked {
-			return r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
+			line = r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
+		} else {
+			line = "- " + label + r.styled(" (off)", "2")
 		}
-		return "- " + label + r.styled(" (off)", "2")
 	default:
 		if checked {
-			return "[x] " + label
+			line = "[x] " + label
+		} else {
+			line = "[ ] " + label
 		}
-		return "[ ] " + label
 	}
+	if focused {
+		return "> " + line
+	}
+	return "  " + line
 }
 
-func (r *Renderer) groupLines(e *Element, width int, kind string) []string {
+func (r *Renderer) groupLines(e *Element, width int, kind string, focused bool) []string {
 	items := anyList(e.Get("items"))
 	sel := selectedSet(r, e)
 	var lines []string
 	for _, it := range items {
-		lines = append(lines, truncVis(r.groupItemLine(it, sel, kind), width))
+		lines = append(lines, truncVis(r.groupItemLine(it, sel, kind, focused), width))
 	}
 	if len(lines) == 0 {
 		lines = append(lines, r.styled("(no options)", "2"))
@@ -1300,4 +1337,109 @@ func wrapText(text string, width int) []string {
 		return []string{""}
 	}
 	return out
+}
+
+// FocusInfo describes one focusable element for keyboard/tour hosts.
+type FocusInfo struct {
+	Type  string
+	ID    string
+	Label string
+}
+
+func isFocusableType(t string) bool {
+	switch t {
+	case "Input", "TextArea", "Select", "Button", "Slider",
+		"CheckBoxGroup", "RadioGroup", "SwitchGroup",
+		"CheckBoxItem", "RadioItem", "SwitchItem":
+		return true
+	}
+	return false
+}
+
+func isGroupType(t string) bool {
+	switch t {
+	case "CheckBoxGroup", "RadioGroup", "SwitchGroup":
+		return true
+	}
+	return false
+}
+
+func focusLabel(e *Element) string {
+	if e.Type == "Button" || strings.HasSuffix(e.Type, "Item") {
+		if l := e.String("label"); l != "" {
+			return l
+		}
+	}
+	if n := e.String("name"); n != "" {
+		return n
+	}
+	if l := e.String("label"); l != "" {
+		return l
+	}
+	if e.ID != "" {
+		return e.ID
+	}
+	return e.Type
+}
+
+// Focusables walks the tree in render order and lists focusable widgets
+// (inputs, selects, buttons, sliders, option groups/items).
+func Focusables(root *Element) []FocusInfo {
+	var out []FocusInfo
+	walkFocusables(root, func(e *Element) {
+		out = append(out, FocusInfo{Type: e.Type, ID: e.ID, Label: focusLabel(e)})
+	})
+	return out
+}
+
+// CountFocusables returns how many focusable widgets the tree contains.
+func CountFocusables(root *Element) int {
+	return len(Focusables(root))
+}
+
+func walkFocusables(e *Element, visit func(*Element)) {
+	if e == nil {
+		return
+	}
+	if isFocusableType(e.Type) {
+		visit(e)
+	}
+	if isGroupType(e.Type) {
+		return
+	}
+	switch e.Type {
+	case "Form":
+		for _, f := range e.Elements("fields") {
+			walkFocusables(f, visit)
+		}
+		for _, b := range e.Elements("buttons") {
+			walkFocusables(b, visit)
+		}
+	case "Tabs":
+		items := e.Elements("items")
+		if len(items) > 0 {
+			walkAnyFocus(items[0].Get("content"), visit)
+		}
+	case "Table":
+		// Columns and cells are not focusable widgets.
+	default:
+		if e.Props != nil {
+			for _, k := range e.Props.Keys() {
+				for _, c := range e.Elements(k) {
+					walkFocusables(c, visit)
+				}
+			}
+		}
+	}
+}
+
+func walkAnyFocus(v any, visit func(*Element)) {
+	switch t := v.(type) {
+	case *Element:
+		walkFocusables(t, visit)
+	case []any:
+		for _, item := range t {
+			walkAnyFocus(item, visit)
+		}
+	}
 }

@@ -1,6 +1,7 @@
 package golang_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -87,5 +88,45 @@ func TestRenderExtraComponents(t *testing.T) {
 	out = render("root = Separator()\n")
 	if !strings.Contains(out, "─") {
 		t.Errorf("separator:\n%s", out)
+	}
+}
+
+func TestFocusablesAndHighlight(t *testing.T) {
+	lib := golang.TerminalLibrary()
+	data, err := os.ReadFile("examples/signup.lang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := golang.Parse(string(data), lib)
+	focusables := golang.Focusables(result.Root)
+	var labels []string
+	for _, f := range focusables {
+		labels = append(labels, f.Label)
+	}
+	want := []string{"name", "email", "plan", "Submit", "Cancel"}
+	if len(labels) != len(want) {
+		t.Fatalf("focusables = %v, want %v", labels, want)
+	}
+	for i := range want {
+		if labels[i] != want[i] {
+			t.Errorf("focusable %d = %q, want %q", i, labels[i], want[i])
+		}
+	}
+	// FocusIndex=1 highlights the email input with > < brackets and
+	// keeps every card line at exactly 72 visible columns.
+	out := golang.NewRenderer(72, false, golang.WithFocusIndex(1)).Render(result)
+	if !strings.Contains(out, "> you@example.com") {
+		t.Errorf("focused email field not highlighted:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		stripped := ansiPattern.ReplaceAllString(line, "")
+		if strings.HasPrefix(stripped, "│") && len([]rune(stripped)) != 72 {
+			t.Errorf("card line width = %d, want 72: %q", len([]rune(stripped)), stripped)
+		}
+	}
+	// Legacy default still focuses the first button.
+	out = golang.NewRenderer(72, false).Render(result)
+	if !strings.Contains(out, "> [ Submit ]") {
+		t.Errorf("legacy first-button focus missing:\n%s", out)
 	}
 }

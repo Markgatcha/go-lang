@@ -95,6 +95,8 @@ Language support:
 - Streaming: feed any chunk sizes; partial statements buffer, and
   unresolved references inside arrays are omitted while streaming
   (per the OpenUI Lang spec).
+- Conformance: passes all 59 vendored upstream level-1 fixtures
+  (testdata/conformance/1.0) - see conformance_test.go.
 
 ## Library usage
 
@@ -131,6 +133,14 @@ result := parser.Finish() // root element, state, queries (host tools), errors
 | `NewRenderer(w, color, opts...)` / `RenderTo` | Terminal rendering (WithMaxLines truncates) |
 | `p.All()` | Range-over-func iterator over assignments |
 
+## Surfaces
+
+The same evaluated tree renders to the terminal by default, to
+standalone HTML with `-html out.html` (or `-html -` for stdout), and to
+canonical JSON with `-json` for inspect/devtools hosts. `-tour` cycles
+focus through interactive widgets (inputs, selects, buttons, sliders,
+option groups) with a persistent focus highlight.
+
 ## How it works
 
 ```text
@@ -148,11 +158,12 @@ stream chunks -> Parser -> Evaluator -> Result -> Renderer -> terminal
 
 Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-- Parse + render signup: ~12µs/op render, ~59µs/op whole-feed parse/eval
+- Parse signup (whole feed): ~59µs/op; render: ~5µs/op
 - Feed byte-by-byte: ~9.9ms/op - by design each Feed re-evaluates the
   prepared program (spec streaming semantics with auto-closed partial
   statements), so feed LLM-sized chunks for best throughput
-- Render dashboard: ~26µs/op; render repos table: ~6µs/op
+- Render dashboard: ~20µs/op; render repos table: ~7µs/op
+- MergeStatements (dashboard + patch): ~46µs/op; ParseMessage: ~2.5µs/op
 - MergeStatements (dashboard + patch): ~46µs/op; ParseMessage: ~2.4µs/op
 
 Pathological inputs (deep nesting, 20k-term concatenation chains,

@@ -56,6 +56,9 @@ func main() {
 		listDemos  = flag.Bool("list", false, "list built-in demos and example files")
 		maxLines   = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
 		colorForce = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
+		tour       = flag.Bool("tour", false, "cycle focus through interactive elements (accessibility tour)")
+		htmlPath   = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
+		jsonOut    = flag.Bool("json", false, "print the result as JSON after rendering")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -81,6 +84,10 @@ func main() {
 	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
 	parser := oui.NewParser(lib)
 
+	if *tour && *stdin {
+		fmt.Fprintln(os.Stderr, "go-lang: -tour needs a -demo or -file source, not stdin")
+		os.Exit(2)
+	}
 	if *stdin {
 		scanner := bufio.NewScanner(os.Stdin)
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -100,7 +107,7 @@ func main() {
 		if result.Root != nil && result.Root != prevRoot {
 			draw(result, renderer)
 		}
-		exitWithSummary(result, bytes, *inspect)
+		exitWithSummary(result, bytes, *inspect, *htmlPath, *jsonOut)
 		return
 	}
 
@@ -127,7 +134,28 @@ func main() {
 	if *once {
 		result := oui.Parse(string(src), lib)
 		fmt.Println(renderer.Render(result))
-		exitWithSummary(result, len(src), *inspect)
+		exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
+		return
+	}
+
+	if *tour {
+		result := oui.Parse(string(src), lib)
+		focusables := oui.Focusables(result.Root)
+		if len(focusables) == 0 {
+			fmt.Println("no focusable elements")
+			exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
+			return
+		}
+		for i, info := range focusables {
+			renderer.FocusIndex = i
+			fmt.Print("\033[H\033[2J")
+			fmt.Println(renderer.Render(result))
+			fmt.Printf("\n> tour %d/%d: %s %s\n", i+1, len(focusables), info.Type, info.Label)
+			time.Sleep(900 * time.Millisecond)
+		}
+		renderer.FocusIndex = -1
+		draw(result, renderer)
+		exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
 		return
 	}
 
@@ -153,5 +181,5 @@ func main() {
 	}
 	result = parser.Finish()
 	draw(result, renderer)
-	exitWithSummary(result, len(src), *inspect)
+	exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
 }
