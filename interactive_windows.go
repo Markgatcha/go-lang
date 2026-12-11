@@ -44,3 +44,37 @@ func setupRaw(in io.Reader) (func(), bool) {
 	}
 	return func() { procSetConsoleMode.Call(uintptr(h), uintptr(orig)) }, true
 }
+
+type smallRect struct {
+	Left, Top, Right, Bottom int16
+}
+
+type coord struct {
+	X, Y int16
+}
+
+type consoleScreenBufferInfo struct {
+	Size              coord
+	CursorPosition    coord
+	Attributes        uint16
+	Window            smallRect
+	MaximumWindowSize coord
+}
+
+var procGetConsoleScreenBufferInfo = kernel32.NewProc("GetConsoleScreenBufferInfo")
+
+// terminalSize returns the current console window size in cells.
+func terminalSize() (int, int, bool) {
+	h := syscall.Handle(os.Stdout.Fd())
+	var info consoleScreenBufferInfo
+	r1, _, _ := procGetConsoleScreenBufferInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&info)))
+	if r1 == 0 {
+		return 0, 0, false
+	}
+	w := int(info.Window.Right) - int(info.Window.Left) + 1
+	ht := int(info.Window.Bottom) - int(info.Window.Top) + 1
+	if w <= 0 || ht <= 0 {
+		return 0, 0, false
+	}
+	return w, ht, true
+}

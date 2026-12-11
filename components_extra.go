@@ -481,48 +481,12 @@ func (r *Renderer) carouselLines(e *Element, width int) []string {
 // headings, bullets, quotes, fenced code (dimmed), and inline
 // emphasis/link markers stripped to their text.
 func (r *Renderer) markdownLines(e *Element, width int) []string {
-	text := r.anyText(e.Get("textMarkdown"))
-	if text == "" {
-		text = e.String("text")
-	}
-	var lines []string
-	inCode := false
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "```") {
-			inCode = !inCode
-			continue
-		}
-		code := ""
-		switch {
-		case inCode:
-			code = "2"
-		case strings.HasPrefix(line, "# "):
-			line = strings.TrimSpace(line[2:])
-			code = "1;4"
-		case strings.HasPrefix(line, "## "):
-			line = strings.TrimSpace(line[3:])
-			code = "1"
-		case strings.HasPrefix(line, "### "):
-			line = strings.TrimSpace(line[4:])
-			code = "1"
-		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "):
-			line = "• " + strings.TrimSpace(line[2:])
-		case strings.HasPrefix(line, "> "):
-			line = "| " + strings.TrimSpace(line[2:])
-			code = "2"
-		}
-		line = stripMarkdownInline(line)
-		for _, l := range wrapText(line, width) {
-			lines = append(lines, truncVis(r.styled(l, code), width))
-		}
-	}
-	if len(lines) == 0 {
-		lines = append(lines, "")
-	}
-	return lines
+	return r.markdownLines2(e, width)
 }
 
+// stripMarkdownInline removes inline Markdown markers and
+// link wrappers, keeping the visible text. Used by the HTML
+// renderer (html_extra.go); terminal rendering uses markdown2.go.
 func stripMarkdownInline(s string) string {
 	for {
 		i := strings.Index(s, "[")

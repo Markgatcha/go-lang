@@ -184,9 +184,11 @@ func (s *Session) Type(inputName string, value any) *Result {
 	if b, ok := el.Get("value").(*Binding); ok && b != nil {
 		s.overrides[b.Name] = value
 		s.result = s.parser.SetState(b.Name, value)
+		s.notifyNewEvents()
 		return s.result
 	}
 	s.result = s.parser.Feed("")
+	s.notifyNewEvents()
 	return s.result
 }
 
@@ -229,6 +231,7 @@ func (s *Session) Click(stmtName string) []Event {
 			}
 			name, _ := step.Args[0].(string)
 			if !s.runStatement(name) {
+				s.notifyNewEvents()
 				return s.events[start:]
 			}
 		case "ToAssistant":
@@ -264,6 +267,7 @@ func (s *Session) Click(stmtName string) []Event {
 		}
 	}
 	s.result = s.parser.Feed("")
+	s.notifyNewEvents()
 	return s.events[start:]
 }
 

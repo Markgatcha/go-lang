@@ -33,6 +33,14 @@ You need Go 1.27 or newer. There are no other dependencies.
 go run ./cmd/go-lang
 ```
 
+### Try it in 30 seconds
+
+```bash
+go run ./cmd/go-lang -demo dashboard          # KPIs, tabs, table, charts
+go run ./cmd/go-lang -demo liveboard -tools   # every built-in live tool in one program
+go run ./cmd/go-lang -demo gallery            # every terminal-library component
+```
+
 That plays a sign-up form streaming in line by line. Or install the
 command:
 
@@ -74,6 +82,16 @@ On Windows PowerShell, replace the last line with
 The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
 `COLUMNS` when `-width` is not given. Run `go run ./cmd/go-lang -h` for flags.
 
+## How it compares
+
+| | Go Lang (this repo) | [openui-go](https://github.com/Nirikshak01/openui-go) | [openui-solid](https://github.com/MandalorianBatman/openui-solid) |
+| --- | --- | --- | --- |
+| Dependencies | Zero external dependencies (Go standard library only) | External Go modules (Bubble Tea, Lip Gloss, and others) | Node 22.12+ and pnpm; built on `@openuidev/lang-core` |
+| Conformance | 59/59 Level-1 fixtures, 12/12 Level-2 cases (`testdata/conformance/1.0`) | No conformance claim in its README | Runs upstream 1.0 fixtures through its `<Renderer>` (153 tests total, per its README) |
+| Components | 85 (80 of the 82 upstream standard) | Listed by category; no upstream-standard total stated | All 82 standard components |
+| Outputs | Terminal, standalone HTML (`-html`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
+| Install | `go install github.com/Markgatcha/go-lang/cmd/go-lang@latest` | `git clone` + `go build ./cmd/openui-go` | `git clone` + `pnpm install` + `pnpm dev` (packages not on npm yet) |
+
 ## Why Lang
 
 OpenUI Lang is line-oriented, token-efficient, and streaming-first
@@ -90,14 +108,15 @@ for that edit).
 
 | Area | Components |
 | --- | --- |
-| Layout | `Stack`, `Card`, `CardHeader`, `Modal`, `Divider`/`Separator`, `Spacer` |
-| Text | `TextContent`, `Text`, `BoldText`, `TextCallout`, `MarkDownRenderer`, `Label`, `IconText`, `InlineHeader`, `CodeBlock` |
-| Forms | `Form`, `FormControl`, `Input`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows), `Chips`/`ChipItem`, `IconButton`, `OptionCards`/`OptionCard` |
-| Data | `Table`/`Col`, `BarChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `PieChart`, `SingleStackedBarChart`, `Metric`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough`, `Series` (chart helper) |
+| Layout | `Stack`, `Card`, `CardHeader`, `Header`, `Modal`, `Divider`/`Separator`, `Spacer` |
+| Text | `TextContent`, `Text`, `BoldText`, `TextCallout`, `MarkDownRenderer`, `Label`, `IconText`, `Icon`, `InlineHeader`, `CodeBlock` |
+| Forms | `Form`, `FormControl`, `Input`, `TextArea`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows), `Chips`/`ChipItem`, `IconButton`, `OptionCards`/`OptionCard` |
+| Data | `Table`/`Col`, `BarChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `PieChart`, `SingleStackedBarChart`, `RadarChart`, `RadialChart`, `ScatterChart`/`ScatterSeries`, `Metric`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough`, `Series`/`Slice`/`Point` (chart helpers) |
 | Feedback | `Callout`, `Tag`, `Skeleton` |
 | Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
 | Media & lists | `Image`, `ImageBlock`, `ImageGallery`, `ImageText`, `ImageTextLarge` (truecolor half-block rendering for local/HTTP PNG/JPEG/GIF, alt-text fallback), `ListBlock`/`ListItem`, `Steps`/`StepsItem` |
 | Sections | `Accordion`/`AccordionItem`, `Carousel`, `TagBlock` |
+| Cards | `SnippetCardBlock`/`SnippetCardItem`, `OverviewCardBlock`/`OverviewCardItem`, `ContextCardBlock`/`ContextCardItem`, `CompositeCardBlock`/`CompositeCardItem`, `VisualCardBlock`/`VisualCardItem`, `EntityList` |
 
 Language support:
 

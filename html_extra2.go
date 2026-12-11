@@ -3,6 +3,7 @@ package golang
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -274,4 +275,52 @@ func htmlScatter(e *Element) string {
 		}
 	}
 	return b.String() + "</svg>"
+}
+
+func renderHTMLEditableTable(e *Element, state map[string]any) string {
+	cols := editableColumns(e.Get("columns"))
+	_, rows, ids := (&Renderer{}).editableRows(e.Get("data"), cols)
+	if len(rows) == 0 {
+		return "<p class=\"empty\">(empty table)</p>"
+	}
+	name := e.String("name")
+	var b strings.Builder
+	b.WriteString("<table class=\"editable-table\" data-name=\"" + htmlEsc(name) + "\"><thead><tr>")
+	for _, cd := range cols {
+		b.WriteString("<th scope=\"col\">" + htmlEsc(cd.header) + "</th>")
+	}
+	b.WriteString("</tr></thead><tbody>")
+	for ri, row := range rows {
+		b.WriteString("<tr data-id=\"" + htmlEsc(ids[ri]) + "\">")
+		for ci, cd := range cols {
+			field := fmt.Sprintf("%s[%s][%s]", name, ids[ri], cd.key)
+			switch cd.typ {
+			case "select":
+				b.WriteString("<td><select name=\"" + htmlEsc(field) + "\">")
+				keys := make([]string, 0, len(cd.options))
+				for v := range cd.options {
+					keys = append(keys, v)
+				}
+				sort.Strings(keys)
+				for _, v := range keys {
+					label := cd.options[v]
+					sel := ""
+					if label == row[ci] {
+						sel = " selected"
+					}
+					b.WriteString("<option value=\"" + htmlEsc(v) + "\"" + sel + ">" + htmlEsc(label) + "</option>")
+				}
+				b.WriteString("</select></td>")
+			case "number", "url", "date-single":
+				inputType := map[string]string{"number": "number", "url": "url", "date-single": "date"}[cd.typ]
+				b.WriteString("<td><input type=\"" + inputType + "\" name=\"" + htmlEsc(field) + "\" value=\"" + htmlEsc(row[ci]) + "\"></td>")
+			default:
+				b.WriteString("<td><input type=\"text\" name=\"" + htmlEsc(field) + "\" value=\"" + htmlEsc(row[ci]) + "\"></td>")
+			}
+		}
+		b.WriteString("</tr>")
+	}
+	b.WriteString("</tbody></table>")
+	_ = state
+	return b.String()
 }

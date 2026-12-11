@@ -25,7 +25,7 @@ import (
 const maxImageBytes = 8 << 20
 const maxImageRows = 28 // character rows
 
-func loadImage(src string) (image.Image, error) {
+func loadImageBytes(src string) ([]byte, error) {
 	var data []byte
 	var err error
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
@@ -43,6 +43,14 @@ func loadImage(src string) (image.Image, error) {
 		path := strings.TrimPrefix(src, "file://")
 		data, err = os.ReadFile(path)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return data, err
+}
+
+func loadImage(src string) (image.Image, error) {
+	data, err := loadImageBytes(src)
 	if err != nil {
 		return nil, err
 	}

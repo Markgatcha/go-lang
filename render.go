@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Renderer draws an evaluated OpenUI Lang element tree as terminal UI.
@@ -21,6 +22,7 @@ type Renderer struct {
 	focusCount int
 	legacySeen bool
 	state      map[string]any
+	typed      map[string]any // host-typed field values by input name (interactive hosts)
 
 	// spanMarker, when set, tags each focusable element's first
 	// rendered line with an invisible CSI color sequence encoding
@@ -28,6 +30,11 @@ type Renderer struct {
 	// Markers are stripped before display.
 	spanMarker  bool
 	markerCount int
+
+	// gifCache memoizes decoded animated-GIF frames per src;
+	// animStart anchors frame selection to first render.
+	gifCache  map[string][]gifFrame
+	animStart time.Time
 }
 
 // RendererOption configures a Renderer. See NewRenderer.
@@ -433,6 +440,8 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.textAreaLines(e, width, focused)
 	case "Select":
 		return r.selectLines(e, width, focused)
+	case "DatePicker":
+		return r.datePickerLines(e, width)
 	case "Button":
 		return []string{r.buttonLine(e, width, focused)}
 	case "Buttons":
@@ -440,7 +449,9 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 	case "Tabs":
 		return r.tabsLines(e, width)
 	case "Table":
-		return r.tableLines(e, width)
+		return r.tableLines2(e, width)
+	case "EditableTable":
+		return r.editableTableLines(e, width)
 	case "BarChart":
 		return r.barLines(e, width)
 	case "LineChart":
@@ -740,6 +751,11 @@ func (r *Renderer) fieldLine(display string, width int, placeholder bool, focuse
 func (r *Renderer) inputDisplay(e *Element) (string, bool) {
 	typ := e.String("type")
 	val := r.resolve(e.Get("value"))
+	if r.typed != nil && e.String("name") != "" {
+		if tv, ok := r.typed[e.String("name")]; ok {
+			val = tv
+		}
+	}
 	if s, ok := val.(string); ok && s != "" {
 		if typ == "password" {
 			return strings.Repeat("•", len([]rune(s))), false
@@ -784,6 +800,11 @@ func (r *Renderer) textAreaLines(e *Element, width int, focused bool) []string {
 func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 	items := anyList(e.Get("items"))
 	selected := r.anyText(e.Get("value"))
+	if r.typed != nil {
+		if tv, ok := r.typed[e.String("name")]; ok {
+			selected = r.anyText(tv)
+		}
+	}
 	display := selected
 	placeholder := display == ""
 	if placeholder {
@@ -979,6 +1000,13 @@ func anyElements(elems []*Element) []any {
 func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	label := e.String("label")
 	value := numProp(e, "value", 0)
+	if r.typed != nil {
+		if tv, ok := r.typed[e.ID]; ok && e.ID != "" {
+			value = anyNum(tv, value)
+		} else if tv, ok := r.typed[e.String("name")]; ok {
+			value = anyNum(tv, value)
+		}
+	}
 	min := numProp(e, "min", 0)
 	max := numProp(e, "max", 100)
 	if max <= min {
@@ -1084,10 +1112,21 @@ func (r *Renderer) imageLines(e *Element, width int) []string {
 	src := e.String("src")
 	if r.Color && src != "" {
 		if img, err := loadImage(src); err == nil {
+			if frames := r.gifFramesFor(src); frames != nil {
+				if r.animStart.IsZero() {
+					r.animStart = time.Now()
+				}
+				img = gifFrameAt(frames, time.Since(r.animStart))
+			}
 			// Sixel where the terminal supports it (Windows
 			// Terminal via WT_SESSION, WezTerm/foot, or an explicit
 			// GO_LANG_SIXEL=1); half-blocks elsewhere. GO_LANG_SIXEL=0
 			// always forces half-blocks.
+			if os.Getenv("GO_LANG_SIXEL") != "0" && kittyEligible() && width >= 16 {
+				if lines, ok := kittyLines(img, width); ok {
+					return lines
+				}
+			}
 			if sixelEligible() && width >= 16 {
 				if lines, ok := sixelLines(img, width*8); ok {
 					return lines
@@ -1114,11 +1153,7 @@ func (r *Renderer) codeBlockLines(e *Element, width int) []string {
 	if code == "" {
 		code = r.anyText(e.Get("code"))
 	}
-	var lines []string
-	for _, cl := range strings.Split(code, "\n") {
-		lines = append(lines, truncVis(r.styled("|", "38;5;81")+" "+cl, width))
-	}
-	return lines
+	return r.highlightedCodeLines(code, e.String("language"), width)
 }
 
 func (r *Renderer) listLines(e *Element, width int, numbered bool) []string {
@@ -1501,7 +1536,7 @@ type FocusInfo struct {
 
 func isFocusableType(t string) bool {
 	switch t {
-	case "Input", "TextArea", "Select", "Button", "IconButton", "Slider", "Chips", "OptionCards",
+	case "Input", "TextArea", "Select", "Button", "IconButton", "Slider",
 		"CheckBoxGroup", "RadioGroup", "SwitchGroup",
 		"CheckBoxItem", "RadioItem", "SwitchItem":
 		return true
@@ -1573,6 +1608,24 @@ func walkFocusables(e *Element, visit func(*Element)) {
 		if len(items) > 0 {
 			walkAnyFocus(items[0].Get("content"), visit)
 		}
+	case "Accordion":
+		items := e.Elements("items")
+		if len(items) > 0 {
+			walkAnyFocus(items[0].Get("content"), visit)
+		}
+	case "Carousel":
+		children := anyList(e.Get("children"))
+		if len(children) > 0 {
+			walkAnyFocus(children[0], visit)
+		}
+	case "Modal":
+		if truthy(e.Get("open")) && e.Props != nil {
+			for _, k := range e.Props.Keys() {
+				for _, c := range e.Elements(k) {
+					walkFocusables(c, visit)
+				}
+			}
+		}
 	case "Table":
 		// Columns and cells are not focusable widgets.
 	default:
@@ -1595,6 +1648,19 @@ func walkAnyFocus(v any, visit func(*Element)) {
 			walkAnyFocus(item, visit)
 		}
 	}
+}
+
+// kittyEligible reports whether this terminal environment likely
+// understands the Kitty graphics protocol.
+func kittyEligible() bool {
+	switch os.Getenv("GO_LANG_KITTY") {
+	case "1":
+		return true
+	case "0":
+		return false
+	}
+	tp := os.Getenv("TERM_PROGRAM")
+	return tp == "ghostty" || tp == "kitty" || tp == "wezterm" || tp == "WezTerm"
 }
 
 // sixelEligible reports whether this terminal environment likely

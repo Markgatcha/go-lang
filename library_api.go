@@ -50,6 +50,9 @@ func signatureFor(name string, props []Prop) string {
 }
 
 func componentSignature(c *Component) string {
+	if c == nil {
+		return ""
+	}
 	return signatureFor(c.Name, c.Props)
 }
 
@@ -87,12 +90,18 @@ func (l *Library) Prompt() string {
 	if len(l.Functions) > 0 {
 		b.WriteString("Functions:\n")
 		for _, name := range sortedSigNames(l.Functions) {
+			if l.Functions[name] == nil {
+				continue
+			}
 			b.WriteString("- " + signatureText(l.Functions[name]) + "\n")
 		}
 	}
 	if len(l.Actions) > 0 {
 		b.WriteString("Actions:\n")
 		for _, name := range sortedSigNames(l.Actions) {
+			if l.Actions[name] == nil {
+				continue
+			}
 			b.WriteString("- " + signatureText(l.Actions[name]) + "\n")
 		}
 	}
@@ -100,6 +109,9 @@ func (l *Library) Prompt() string {
 }
 
 func signatureText(sig *Signature) string {
+	if sig == nil {
+		return ""
+	}
 	if sig.Signature != "" {
 		return sig.Signature
 	}
@@ -216,6 +228,9 @@ func (l *Library) Extend(other *Library) *Library {
 	}
 	index := map[string]int{}
 	addComp := func(c *Component, replace bool) {
+		if c == nil {
+			return
+		}
 		cp := &Component{Name: c.Name, Description: c.Description, Props: append([]Prop(nil), c.Props...)}
 		if i, ok := index[c.Name]; ok {
 			if replace {
@@ -275,6 +290,15 @@ func (l *Library) Extend(other *Library) *Library {
 	for _, g := range other.Groups {
 		addGroup(g)
 	}
+	if out.Component(out.Root) == nil {
+		// Keep the merged library loadable: an unresolvable root
+		// falls back to the base root, then the first component.
+		if out.Component(l.Root) != nil {
+			out.Root = l.Root
+		} else if len(out.Components) > 0 && out.Components[0] != nil {
+			out.Root = out.Components[0].Name
+		}
+	}
 	return out
 }
 
@@ -307,13 +331,16 @@ func (l *Library) ToSpec() ([]byte, error) {
 	if l.Version != "" {
 		spec.Set("version", l.Version)
 	}
-	if l.Root != "" {
+	if l.Root != "" && l.Component(l.Root) != nil {
 		spec.Set("root", l.Root)
 	}
 	spec.Set("schema", l.specSchema())
 	if len(l.Components) > 0 {
 		comps := NewObject()
 		for _, c := range l.Components {
+			if c == nil {
+				continue
+			}
 			entry := NewObject()
 			if c.Description != "" {
 				entry.Set("description", c.Description)
@@ -362,6 +389,9 @@ func (l *Library) specSchema() *Object {
 	props := NewObject()
 	defs := NewObject()
 	for _, c := range l.Components {
+		if c == nil {
+			continue
+		}
 		props.Set(c.Name, NewObject())
 		defs.Set(c.Name, componentSchema(c))
 	}
@@ -389,6 +419,9 @@ func signaturesObject(m map[string]*Signature) *Object {
 	out := NewObject()
 	for _, name := range sortedSigNames(m) {
 		sig := m[name]
+		if sig == nil {
+			continue
+		}
 		entry := NewObject()
 		entry.Set("signature", signatureText(sig))
 		if sig.Description != "" {
@@ -401,6 +434,11 @@ func signaturesObject(m map[string]*Signature) *Object {
 
 func componentSchema(c *Component) *Object {
 	obj := NewObject()
+	if c == nil {
+		obj.Set("type", "object")
+		obj.Set("properties", NewObject())
+		return obj
+	}
 	obj.Set("type", "object")
 	props := NewObject()
 	var required []any
@@ -425,6 +463,11 @@ func componentSchema(c *Component) *Object {
 
 func signatureSchema(sig *Signature) *Object {
 	obj := NewObject()
+	if sig == nil {
+		obj.Set("type", "object")
+		obj.Set("properties", NewObject())
+		return obj
+	}
 	obj.Set("type", "object")
 	props := NewObject()
 	var required []any

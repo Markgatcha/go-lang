@@ -77,7 +77,26 @@ func (l *Library) Component(name string) *Component {
 	if l == nil {
 		return nil
 	}
-	return l.byName[name]
+	if l.byName == nil {
+		// Hand-built libraries never populated byName; build it
+		// lazily so Component works for them too.
+		l.byName = make(map[string]*Component, len(l.Components))
+		for _, c := range l.Components {
+			if c != nil {
+				l.byName[c.Name] = c
+			}
+		}
+	}
+	if c, ok := l.byName[name]; ok {
+		return c
+	}
+	// Fallback scan covers components appended after the map was built.
+	for _, c := range l.Components {
+		if c != nil && c.Name == name {
+			return c
+		}
+	}
+	return nil
 }
 
 // Names returns the component names in library order.
@@ -88,9 +107,12 @@ func (l *Library) Names() []string {
 	if l.names != nil {
 		return l.names
 	}
-	names := make([]string, len(l.Components))
-	for i, c := range l.Components {
-		names[i] = c.Name
+	names := make([]string, 0, len(l.Components))
+	for _, c := range l.Components {
+		if c == nil {
+			continue
+		}
+		names = append(names, c.Name)
 	}
 	return names
 }

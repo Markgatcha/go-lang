@@ -33,12 +33,14 @@ func TerminalLibrary() *Library {
 	add("TextArea", req("name"), opt("placeholder"), opt("rows"), opt("rules"), bind("value"))
 	add("Select", req("name"), req("items"), opt("placeholder"), opt("rules"), bind("value"), opt("size"))
 	add("SelectItem", req("value"), opt("label"))
+	add("DatePicker", req("name"), opt("mode"), opt("rules"), bind("value"))
 	add("Button", req("label"), opt("action"), opt("variant"), opt("type"), opt("size"))
 	add("Buttons", req("buttons"), opt("direction"))
 	add("Tabs", req("items"))
 	add("TabItem", req("value"), req("trigger"), req("content"))
 	add("Table", req("columns"))
 	add("Col", req("label"), opt("data"), opt("type"))
+	add("EditableTable", opt("name"), opt("columns"), opt("data"))
 	add("BarChart", req("labels"), req("series"), opt("variant"), opt("xLabel"), opt("yLabel"), opt("height"))
 	add("LineChart", req("labels"), req("series"), opt("variant"), opt("xLabel"), opt("yLabel"), opt("height"))
 	add("Series", opt("name"), opt("data"))
@@ -115,8 +117,8 @@ func TerminalLibrary() *Library {
 		{Name: "Layout", Components: []string{"Stack", "Card", "CardHeader", "Header", "Modal", "Divider", "Separator", "Spacer"}},
 		{Name: "Text", Components: []string{"TextContent", "Text", "BoldText", "TextCallout", "MarkDownRenderer", "TagBlock", "Label", "IconText", "InlineHeader", "CodeBlock", "Icon"}},
 		{Name: "Layout sections", Components: []string{"Accordion", "AccordionItem", "Carousel"}},
-		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons", "Chips", "ChipItem", "IconButton", "OptionCards", "OptionCard"}},
-		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "HorizontalBarChart", "PieChart", "AreaChart", "SingleStackedBarChart", "Series", "RadarChart", "RadialChart", "ScatterChart", "ScatterSeries", "Metric", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough"}},
+		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons", "Chips", "ChipItem", "IconButton", "OptionCards", "OptionCard", "DatePicker"}},
+		{Name: "Data", Components: []string{"Table", "Col", "EditableTable", "BarChart", "LineChart", "HorizontalBarChart", "PieChart", "AreaChart", "SingleStackedBarChart", "Series", "RadarChart", "RadialChart", "ScatterChart", "ScatterSeries", "Metric", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough"}},
 		{Name: "Feedback", Components: []string{"Callout", "Tag", "Skeleton"}},
 		{Name: "Media and lists", Components: []string{"Image", "ImageBlock", "ImageGallery", "ImageText", "ImageTextLarge", "ListBlock", "ListItem", "Steps", "StepsItem"}},
 		{Name: "Navigation", Components: []string{"Tabs", "TabItem"}},

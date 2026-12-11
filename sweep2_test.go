@@ -16,8 +16,8 @@ var upstreamStandard82 = []string{
 
 func TestStandardComponentCoverage(t *testing.T) {
 	lib := golang.TerminalLibrary()
-	if len(lib.Components) != 85 {
-		t.Fatalf("terminal components = %d, want 85", len(lib.Components))
+	if len(lib.Components) != 87 {
+		t.Fatalf("terminal components = %d, want 87", len(lib.Components))
 	}
 	have := map[string]bool{}
 	for _, c := range lib.Components {
@@ -29,8 +29,8 @@ func TestStandardComponentCoverage(t *testing.T) {
 			covered++
 		}
 	}
-	if covered != 80 {
-		t.Fatalf("standard coverage = %d/82, want 80", covered)
+	if covered != 82 {
+		t.Fatalf("standard coverage = %d/82, want 82", covered)
 	}
 }
 
@@ -92,8 +92,10 @@ MarkDownRenderer("# Heading\n- item one\nplain **bold** text")
 	}
 	// New focusables participate in the tour/focus model.
 	n := golang.CountFocusables(res.Root)
-	if n < 3 {
-		t.Errorf("focusables = %d, want >= 3 (Chips, IconButton, OptionCards)", n)
+	// Groups (Chips/OptionCards) are deliberately not focus stops
+	// until they have handlers (see UX audit); IconButton is.
+	if n < 1 {
+		t.Errorf("focusables = %d, want >= 1 (IconButton)", n)
 	}
 	for i := 0; i < n; i++ {
 		_ = golang.NewRenderer(72, true, golang.WithFocusIndex(i)).Render(res)

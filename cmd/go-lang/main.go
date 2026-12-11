@@ -82,6 +82,7 @@ func main() {
 		sseURL      = flag.String("sse", "", "stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives")
 		interactive = flag.Bool("ui", false, "interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks")
 		traceFlag   = flag.Bool("trace", false, "write per-chunk parser diagnostics (statements, root, errors+hints) to stderr while streaming")
+		completionsShell = flag.String("completions", "", "print shell completion script for shell (bash, zsh, fish) to stdout and exit")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -96,6 +97,15 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *completionsShell != "" {
+		script, err := completionsScript(*completionsShell)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang:", err)
+			os.Exit(2)
+		}
+		fmt.Print(script)
+		return
+	}
 	if *listDemos {
 		writeDemos(os.Stdout)
 		return

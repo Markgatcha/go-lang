@@ -198,6 +198,8 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 			out += fmt.Sprintf("<option value=\"%s\"%s>%s</option>", htmlEsc(value), sel, htmlEsc(label))
 		}
 		return out + "</select>"
+	case "DatePicker":
+		return htmlDatePicker(e, state)
 	case "Button":
 		action := ""
 		if plan, ok := e.Get("action").(*Plan); ok && len(plan.Steps) > 0 {
@@ -239,6 +241,8 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		return b.String()
 	case "Table":
 		return renderHTMLTable(e, state)
+	case "EditableTable":
+		return renderHTMLEditableTable(e, state)
 	case "BarChart":
 		return renderHTMLBars(e, state, false)
 	case "LineChart":
@@ -286,41 +290,11 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		}
 		return "<div class=\"modal\"><h2>" + str("title") + "</h2>" + renderHTMLAny(e.Get("children"), state) + "</div>"
 	case "Slider":
-		return fmt.Sprintf("<label>%s <input type=\"range\" min=\"%s\" max=\"%s\" value=\"%s\"></label>",
-			str("label"), htmlEsc(anyTextOf(e.Get("min"))), htmlEsc(anyTextOf(e.Get("max"))), htmlEsc(anyTextOf(e.Get("value"))))
+		return htmlSlider(e, state)
 	case "CheckBoxGroup", "RadioGroup", "SwitchGroup":
-		kind := "checkbox"
-		if e.Type == "RadioGroup" {
-			kind = "radio"
-		}
-		var b strings.Builder
-		sel := map[string]bool{}
-		for _, v := range anyListOf(e.Get("value")) {
-			sel[anyTextOf(v)] = true
-		}
-		for _, item := range anyListOf(e.Get("items")) {
-			checked := ""
-			if el, ok := item.(*Element); ok {
-				if cv, present := el.Props.Get("checked"); present && truthy(cv) {
-					checked = " checked"
-				}
-			}
-			if checked == "" && sel[itemValueHTML(item)] {
-				checked = " checked"
-			}
-			b.WriteString(fmt.Sprintf("<label><input type=\"%s\" value=\"%s\"%s> %s</label> ", kind, htmlEsc(itemValueHTML(item)), checked, htmlEsc(itemLabelHTML(item))))
-		}
-		return b.String()
+		return htmlChoiceGroup(e, state)
 	case "CheckBoxItem", "RadioItem", "SwitchItem":
-		kind := "checkbox"
-		if e.Type == "RadioItem" {
-			kind = "radio"
-		}
-		checked := ""
-		if truthy(e.Get("checked")) {
-			checked = " checked"
-		}
-		return fmt.Sprintf("<label><input type=\"%s\" value=\"%s\"%s> %s</label>", kind, str("value"), checked, htmlEsc(itemLabelHTML(e)))
+		return htmlChoiceItem(e)
 	case "Image":
 		return fmt.Sprintf("<img src=\"%s\" alt=\"%s\">", str("src"), str("alt"))
 	case "CodeBlock":
@@ -408,7 +382,7 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 	case "OptionCards":
 		return htmlOptionCards(e)
 	case "Carousel":
-		return htmlCarousel(e, state)
+		return htmlCarouselPro(e, state)
 	case "MarkDownRenderer":
 		return htmlMarkdown(e)
 	case "EntityList":
@@ -433,6 +407,14 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		return htmlCardBlock(e, state, "VisualCardItem")
 	case "VisualCardItem":
 		return htmlVisualItem(e)
+	case "SelectItem":
+		return htmlSelectItem(e, state)
+	case "TabItem":
+		return htmlTabItem(e, state)
+	case "Col":
+		return htmlCol(e, state)
+	case "ScatterSeries":
+		return htmlScatterSeries(e, state)
 	case "Slice":
 		return htmlSlice(e)
 	case "Point":
