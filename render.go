@@ -97,7 +97,7 @@ func (r *Renderer) renderRoot(root *Element) []string {
 	r.focusCount = 0
 	r.legacySeen = false
 	if root == nil {
-		return []string{"(waiting for OpenUI Lang...)"}
+		return []string{truncVis("(waiting for OpenUI Lang...)", r.Width)}
 	}
 	return r.renderElement(root, r.Width)
 }
@@ -1282,14 +1282,20 @@ func truncVis(s string, width int) string {
 		if i+size > len(s) {
 			size = len(s) - i
 		}
-		if vis >= width-1 {
+		limit := width - 3
+		if limit < 0 {
+			limit = width
+		}
+		if vis >= limit {
 			break
 		}
 		b.WriteString(s[i : i+size])
 		i += size
 		vis++
 	}
-	b.WriteString("...")
+	if width >= 3 {
+		b.WriteString("...")
+	}
 	return b.String()
 }
 

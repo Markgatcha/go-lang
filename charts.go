@@ -136,6 +136,9 @@ func (r *Renderer) barLines(e *Element, width int) []string {
 			barLen := 0
 			if maxV > 0 {
 				barLen = int(math.Round(val / maxV * float64(barArea)))
+				if barLen < 0 {
+					barLen = 0
+				}
 			}
 			bar := r.styled(strings.Repeat("█", barLen), chartCodes[si%len(chartCodes)])
 			num := strconv.FormatFloat(val, 'f', -1, 64)
@@ -155,7 +158,11 @@ func (r *Renderer) seriesLines(e *Element, width int) []string {
 	if s.name != "" {
 		lines := []string{r.styled(truncVis(s.name, width), "2")}
 		for i, val := range s.vals {
-			lines = append(lines, truncVis(fmt.Sprintf("#%d ", i+1)+strings.Repeat("█", int(val)), width))
+			n := int(val)
+			if n < 0 {
+				n = 0
+			}
+			lines = append(lines, truncVis(fmt.Sprintf("#%d ", i+1)+strings.Repeat("█", n), width))
 		}
 		return lines
 	}
