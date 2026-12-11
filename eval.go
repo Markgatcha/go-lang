@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"io"
 	"math"
 	"sort"
 	"strings"
@@ -60,6 +61,8 @@ type evaluator struct {
 
 // evalConfig carries what evaluation needs from the host.
 type evalConfig struct {
+	// trace, when set, receives per-Feed diagnostics (see WithTrace).
+	trace io.Writer
 	state map[string]any
 	// functions are the library's functions, by name.
 	functions map[string]Function

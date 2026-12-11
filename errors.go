@@ -121,7 +121,34 @@ func (e *evaluator) build(in issue) Error {
 			}
 		}
 	}
+	if err.Hint == "" {
+		err.Hint = hintForCode(in)
+	}
 	return err
+}
+
+// hintForCode gives every error code a default, actionable hint when
+// the specific reporting site did not provide a better one.
+func hintForCode(in issue) string {
+	switch in.code {
+	case errTypeMismatch:
+		return "Fix the value type for this field, or convert it (for example append + \"\" to stringify a number)."
+	case errMissingRequired, errNullRequired:
+		return "Provide a non-null value for this required prop - see the signature in the message."
+	case errUnknownComponent:
+		return "Check the component name, or add it to the library spec (LoadLibrary / DefineComponent); Library.Prompt() lists what exists."
+	case errExcessArgs:
+		return "Remove the extra positional arguments; the declared parameters are listed in the component/function signature."
+	case errUnknownFunction:
+		return "Define the function in the library spec or register it with WithFunctions; check the @ name."
+	case errQueryCycle:
+		return "Break the cycle: a query's arguments must not read another query that (transitively) reads it."
+	case errNoRoot:
+		return "Add a root statement, e.g. root = Stack([...]), referencing the components to render."
+	case errRuntime:
+		return "A host tool/function failed or panicked. Check its registration (WithTools/WithFunctions); queries fall back to their declared defaults."
+	}
+	return ""
 }
 
 // report records an error against the statement being evaluated.

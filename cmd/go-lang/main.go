@@ -63,6 +63,7 @@ func main() {
 		toolsFlag   = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest)")
 		sseURL      = flag.String("sse", "", "stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives")
 		interactive = flag.Bool("ui", false, "interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks")
+		traceFlag   = flag.Bool("trace", false, "write per-chunk parser diagnostics (statements, root, errors+hints) to stderr while streaming")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -86,9 +87,13 @@ func main() {
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	lib := oui.TerminalLibrary()
 	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
-	parser := oui.NewParser(lib)
+	var traceOptList []oui.Option
+	if *traceFlag {
+		traceOptList = append(traceOptList, oui.WithTrace(os.Stderr))
+	}
+	parser := oui.NewParser(lib, traceOptList...)
 	if *toolsFlag {
-		parser = oui.NewParser(lib, oui.WithTools(oui.BuiltinTools()))
+		parser = oui.NewParser(lib, append([]oui.Option{oui.WithTools(oui.BuiltinTools())}, traceOptList...)...)
 	}
 
 	if *interactive && *stdin {
@@ -202,6 +207,7 @@ func main() {
 			parseOpts = append(parseOpts, oui.WithTools(tools))
 			sessionTools = tools
 		}
+		parseOpts = append(parseOpts, traceOptList...)
 		parser = oui.NewParser(lib, parseOpts...)
 	}
 

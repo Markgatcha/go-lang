@@ -167,6 +167,7 @@ func (p *Parser) SetState(name string, value any) *Result {
 	}
 	p.cfg.state[name] = value
 	result := p.evaluate(false)
+	p.traceResult("setstate "+name, 0, result)
 	p.notifyChange(result)
 	return result
 }

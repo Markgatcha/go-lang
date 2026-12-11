@@ -13,6 +13,8 @@ package golang
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"strings"
 )
 
@@ -127,6 +129,15 @@ func WithState(state map[string]any) Option {
 	return func(c *evalConfig) { c.state = state }
 }
 
+// WithTrace writes per-Feed diagnostics to w: chunk/total byte
+// counts, statement counts, the root type, and every error with its
+// hint. It is the first stop when a streamed program renders
+// unexpectedly - feed the same chunks again with tracing on and
+// compare against a batch Parse.
+func WithTrace(w io.Writer) Option {
+	return func(c *evalConfig) { c.trace = w }
+}
+
 // NewParser returns a parser for one response written against lib. A nil
 // library accepts no components: every call is unknown.
 func NewParser(lib *Library, opts ...Option) *Parser {
@@ -173,6 +184,7 @@ func (p *Parser) Feed(chunk string) *Result {
 	}
 	p.raw = append(p.raw, chunk...)
 	result := p.evaluate(false)
+	p.traceResult("feed", len(chunk), result)
 	p.notifyChange(result)
 	return result
 }
@@ -183,6 +195,7 @@ func (p *Parser) Finish() *Result {
 	if !p.finished {
 		p.finished = true
 		p.result = p.evaluate(true)
+		p.traceResult("finish", 0, p.result)
 		p.notifyChange(p.result)
 	}
 	return p.result
@@ -378,4 +391,29 @@ func slice(stable, tail string, start, end int) string {
 		return tail[start-len(stable) : end-len(stable)]
 	}
 	return stable[start:] + tail[:end-len(stable)]
+}
+
+// traceResult writes one diagnostic block for an evaluation when
+// tracing is enabled (see WithTrace).
+func (p *Parser) traceResult(phase string, chunkBytes int, result *Result) {
+	w := p.cfg.trace
+	if w == nil || result == nil {
+		return
+	}
+	root := "-"
+	if result.Root != nil {
+		root = result.Root.Type
+	}
+	fmt.Fprintf(w, "[trace] %s +%dB total=%dB stmts=%d incomplete=%v root=%s errors=%d\n",
+		phase, chunkBytes, len(p.raw), result.Statements, result.Incomplete, root, len(result.Errors))
+	for _, e := range result.Errors {
+		fmt.Fprintf(w, "[trace] error code=%s stmt=%q comp=%s msg=%s hint=%s\n",
+			e.Code, e.Statement, e.Component, e.Message, e.Hint)
+	}
+	if len(result.Unresolved) > 0 {
+		fmt.Fprintf(w, "[trace] unresolved: %s\n", strings.Join(result.Unresolved, ", "))
+	}
+	if len(result.Orphans) > 0 {
+		fmt.Fprintf(w, "[trace] orphans: %s\n", strings.Join(result.Orphans, ", "))
+	}
 }

@@ -69,7 +69,10 @@ func formatInspect(result *oui.Result, bytes int) string {
 	fmt.Fprintf(&b, "incomplete: %v\n", result.Incomplete)
 	fmt.Fprintf(&b, "parse errors: %d\n", len(result.Errors))
 	for _, e := range result.Errors {
-		fmt.Fprintf(&b, "error: %s %s %s\n", e.Code, e.Component, e.Message)
+		fmt.Fprintf(&b, "error: %s stmt=%s %s: %s\n", e.Code, e.Statement, e.Component, e.Message)
+		if e.Hint != "" {
+			fmt.Fprintf(&b, "  hint: %s\n", e.Hint)
+		}
 	}
 	if len(result.Unresolved) > 0 {
 		fmt.Fprintf(&b, "unresolved: %s\n", strings.Join(result.Unresolved, ", "))
@@ -82,7 +85,7 @@ func formatInspect(result *oui.Result, bytes int) string {
 		if q.Mutation {
 			kind = "mutation"
 		}
-		fmt.Fprintf(&b, "%s: %s\n", kind, q.Tool)
+		fmt.Fprintf(&b, "%s: id=%s tool=%s\n", kind, q.ID, q.Tool)
 	}
 	state := result.StateMap()
 	if len(state) > 0 {
