@@ -61,6 +61,7 @@ func main() {
 		jsonOut    = flag.Bool("json", false, "print the result as JSON after rendering")
 		liveURL    = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
 		toolsFlag  = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest)")
+		sseURL     = flag.String("sse", "", "stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -111,6 +112,36 @@ func main() {
 				draw(result, renderer)
 				prevRoot = result.Root
 			}
+		}
+		result = parser.Finish()
+		if result.Root != nil && result.Root != prevRoot {
+			draw(result, renderer)
+		}
+		exitWithSummary(result, bytes, *inspect, *htmlPath, *jsonOut)
+		return
+	}
+
+	if *sseURL != "" {
+		body, err := oui.OpenSSE(*sseURL)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang:", err)
+			os.Exit(2)
+		}
+		bytes := 0
+		var prevRoot *oui.Element
+		var result *oui.Result
+		err = oui.PipeSSE(body, func(text string) {
+			bytes += len(text)
+			result = parser.Feed(text)
+			if result.Root != nil && result.Root != prevRoot {
+				draw(result, renderer)
+				prevRoot = result.Root
+			}
+		})
+		body.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang: sse:", err)
+			os.Exit(1)
 		}
 		result = parser.Finish()
 		if result.Root != nil && result.Root != prevRoot {

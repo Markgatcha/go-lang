@@ -1,11 +1,14 @@
 package golang
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // HTTPTool returns a ToolFunc that executes a Query by GETting url
@@ -140,4 +143,97 @@ func builtinToolsBase(ghBase, meteoBase, xkcdBase string) map[string]ToolFunc {
 			return xkcdBase + "/info.0.json"
 		}),
 	}
+}
+
+// OpenSSE GETs an SSE endpoint with gateway-style headers and
+// returns the streaming body. The caller closes it.
+func OpenSSE(url string) (io.ReadCloser, error) {
+	client := &http.Client{Timeout: 0}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("User-Agent", "go-lang/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		resp.Body.Close()
+		return nil, fmt.Errorf("sse %s: %s", url, resp.Status)
+	}
+	return resp.Body, nil
+}
+
+// PipeSSE reads a text/event-stream and calls onProgram with the
+// program text of each event, in order. Three payload shapes are
+// understood, matching common gateways: OpenAI-style chat chunks
+// (choices[0].delta.content), flat JSON objects with a content,
+// program or text string, and raw (non-JSON) program text. The
+// [DONE] sentinel and comment/event/id lines are skipped.
+func PipeSSE(r io.Reader, onProgram func(string)) error {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	var data []string
+	dispatch := func() {
+		if len(data) == 0 {
+			return
+		}
+		payload := strings.Join(data, "\n")
+		data = nil
+		if strings.TrimSpace(payload) == "[DONE]" {
+			return
+		}
+		if text, ok := ssePayloadText(payload); ok && text != "" {
+			onProgram(text)
+		}
+	}
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" {
+			dispatch()
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	dispatch()
+	return scanner.Err()
+}
+
+func ssePayloadText(payload string) (string, bool) {
+	var v any
+	if err := json.Unmarshal([]byte(payload), &v); err == nil {
+		switch t := v.(type) {
+		case string:
+			return t, true
+		case map[string]any:
+			if choices, ok := t["choices"].([]any); ok && len(choices) > 0 {
+				if first, ok := choices[0].(map[string]any); ok {
+					if delta, ok := first["delta"].(map[string]any); ok {
+						if content, ok := delta["content"].(string); ok {
+							return content, true
+						}
+					}
+					if content, ok := first["text"].(string); ok {
+						return content, true
+					}
+				}
+			}
+			for _, key := range []string{"content", "program", "text"} {
+				if s, ok := t[key].(string); ok {
+					return s, true
+				}
+			}
+			return "", false
+		default:
+			return "", false
+		}
+	}
+	if strings.TrimSpace(payload) == "" {
+		return "", false
+	}
+	return payload, true
 }
