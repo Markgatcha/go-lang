@@ -84,7 +84,7 @@ for that edit).
 | Data | `Table`/`Col`, `BarChart`, `LineChart`, `Metric`, `Series` (chart helper) |
 | Feedback | `Callout`, `Tag`, `Skeleton` |
 | Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
-| Media & lists | `Image`, `ListBlock`/`ListItem`, `Steps` |
+| Media & lists | `Image` (truecolor half-block rendering for local/HTTP PNG/JPEG/GIF, alt-text fallback), `ListBlock`/`ListItem`, `Steps` |
 
 Language support:
 
