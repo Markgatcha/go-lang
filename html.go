@@ -488,7 +488,7 @@ func renderHTMLLine(e *Element, labels []string, series []chartSeries) string {
 	}
 	var b strings.Builder
 	b.WriteString("<svg viewBox=\"0 0 640 220\" width=\"100%\" height=\"220\" role=\"img\">")
-	b.WriteString(fmt.Sprintf("<line x1=\"40\" y1=\"200\" x2=\"630\" y2=\"200\" stroke=\"#555\"/>"))
+	b.WriteString("<line x1=\"40\" y1=\"200\" x2=\"630\" y2=\"200\" stroke=\"#555\"/>")
 	b.WriteString(fmt.Sprintf("<text x=\"4\" y=\"20\" fill=\"#eee\">%s</text>", htmlEsc(strconv.FormatFloat(maxV, 'f', -1, 64))))
 	b.WriteString(fmt.Sprintf("<text x=\"4\" y=\"205\" fill=\"#eee\">%s</text>", htmlEsc(strconv.FormatFloat(minV, 'f', -1, 64))))
 	for si, s := range series {

@@ -199,9 +199,13 @@ func MergeStatements(previous, latest string) string {
 	order = gcStatements(merged, order)
 	var b strings.Builder
 	for _, name := range order {
+		st, ok := merged[name]
+		if !ok {
+			continue
+		}
 		b.WriteString(name)
 		b.WriteString(" = ")
-		writeNode(&b, merged[name].expr)
+		writeNode(&b, st.expr)
 		b.WriteString("\n")
 	}
 	return b.String()
@@ -659,7 +663,13 @@ func plainValue(v any) any {
 // a patch stops referencing are dropped from the merged program.
 func gcStatements(merged map[string]*statement, order []string) []string {
 	if _, hasRoot := merged["root"]; !hasRoot {
-		return order
+		present := make([]string, 0, len(order))
+		for _, name := range order {
+			if _, ok := merged[name]; ok {
+				present = append(present, name)
+			}
+		}
+		return present
 	}
 	reach := map[string]bool{"root": true}
 	var walk func(n *node)

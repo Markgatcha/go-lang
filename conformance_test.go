@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -107,11 +106,10 @@ func runProgramCase(t *testing.T, dir string, lib *golang.Library, opts []golang
 			t.Fatal(err)
 		}
 		p := golang.NewParser(lib, opts...)
-		var result *golang.Result
 		for _, chunk := range chunks {
-			result = p.Feed(chunk)
+			_ = p.Feed(chunk)
 		}
-		result = p.Finish()
+		result := p.Finish()
 		check("streamed", result)
 		check("batch", golang.Parse(strings.Join(chunks, ""), lib, opts...))
 		return ok
@@ -323,59 +321,6 @@ func runValidationCases(t *testing.T, dir string, lib *golang.Library, opts []go
 		}
 	}
 	return ok
-}
-
-func langLiteral(v any) string {
-	switch t := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return strconv.Quote(t)
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
-	case bool:
-		if t {
-			return "true"
-		}
-		return "false"
-	case []any:
-		parts := make([]string, 0, len(t))
-		for _, item := range t {
-			parts = append(parts, langLiteral(item))
-		}
-		return "[" + strings.Join(parts, ", ") + "]"
-	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		parts := make([]string, 0, len(keys))
-		for _, k := range keys {
-			key := k
-			if !isIdentText(k) {
-				key = strconv.Quote(k)
-			}
-			parts = append(parts, key+": "+langLiteral(t[k]))
-		}
-		return "{" + strings.Join(parts, ", ") + "}"
-	default:
-		return strconv.Quote("null")
-	}
-}
-
-func isIdentText(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		ok := c == '_' || c == '$' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-		if !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func truncStr(s string, n int) string {

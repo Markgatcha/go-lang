@@ -60,9 +60,6 @@ type evaluator struct {
 
 // evalConfig carries what evaluation needs from the host.
 type evalConfig struct {
-	// live reports that state holds the host's values rather than the
-	// declared defaults.
-	live  bool
 	state map[string]any
 	// functions are the library's functions, by name.
 	functions map[string]Function
