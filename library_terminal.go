@@ -25,6 +25,7 @@ func TerminalLibrary() *Library {
 	add("Stack", req("children"), opt("direction"), opt("gap"), opt("align"), opt("justify"), opt("wrap"))
 	add("Card", req("children"), opt("variant"), opt("direction"), opt("gap"), opt("align"), opt("justify"), opt("wrap"))
 	add("CardHeader", req("title"), opt("subtitle"))
+	add("Header", req("title"), opt("subtitle"))
 	add("TextContent", req("text"), opt("size"))
 	add("Form", req("name"), opt("buttons"), opt("fields"))
 	add("FormControl", req("label"), req("input"), opt("hint"))
@@ -59,15 +60,16 @@ func TerminalLibrary() *Library {
 	add("Steps", req("items"))
 	add("Skeleton", opt("lines"))
 	add("Label", req("text"))
-	add("IconText", opt("icon"), opt("tone"), opt("size"), opt("title"), opt("subtitle"))
+	add("IconText", opt("icon"), opt("tone"), opt("size"), opt("title"), opt("subtitle"), opt("flag"), opt("layout"))
+	add("Icon", opt("name"), opt("tone"))
 	add("InlineHeader", req("title"), opt("subtitle"))
 	add("Divider")
 	add("Separator")
 	add("Spacer", opt("count"))
 
 	lib.Groups = []ComponentGroup{
-		{Name: "Layout", Components: []string{"Stack", "Card", "CardHeader", "Modal", "Divider", "Separator", "Spacer"}},
-		{Name: "Text", Components: []string{"TextContent", "Label", "IconText", "InlineHeader", "CodeBlock"}},
+		{Name: "Layout", Components: []string{"Stack", "Card", "CardHeader", "Header", "Modal", "Divider", "Separator", "Spacer"}},
+		{Name: "Text", Components: []string{"TextContent", "Label", "IconText", "InlineHeader", "CodeBlock", "Icon"}},
 		{Name: "Forms", Components: []string{"Form", "FormControl", "Input", "TextArea", "Select", "SelectItem", "Slider", "CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem", "Button", "Buttons"}},
 		{Name: "Data", Components: []string{"Table", "Col", "BarChart", "LineChart", "Series", "Metric"}},
 		{Name: "Feedback", Components: []string{"Callout", "Tag", "Skeleton"}},

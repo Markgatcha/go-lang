@@ -340,7 +340,7 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 			dir = "column"
 		}
 		return r.cardLines(e, width, dir, gapArg(numProp(e, "gap", 1)))
-	case "CardHeader":
+	case "CardHeader", "Header":
 		var lines []string
 		for _, l := range wrapText(e.String("title"), width) {
 			lines = append(lines, r.styled(l, "1"))
@@ -464,6 +464,8 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 			n = 5
 		}
 		return make([]string, n)
+	case "Icon":
+		return wrapText("["+e.String("name")+"]", width)
 	default:
 		return r.genericLines(e, width)
 	}

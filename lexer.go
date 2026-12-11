@@ -208,6 +208,9 @@ func lexWord(src string, i int, tokens []token) ([]token, int) {
 	// Numbers: a digit here (possibly after a minus consumed above).
 	if i < n && src[i] >= '0' && src[i] <= '9' {
 		start := i
+		if c == '-' {
+			start = pos
+		}
 		for i < n && src[i] >= '0' && src[i] <= '9' {
 			i++
 		}

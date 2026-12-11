@@ -38,7 +38,7 @@ func (e *evaluator) component(n *node, valPos bool) any {
 	if len(n.kids) > len(def.Props) {
 		e.report(issue{code: errExcessArgs, component: n.name, declared: len(def.Props), got: len(n.kids)})
 	}
-	for i := 0; i < count; i++ {
+	for i := range def.Props {
 		p := &def.Props[i]
 		if !p.Required {
 			continue
