@@ -131,6 +131,8 @@ func TestMarkdown2Fixture(t *testing.T) {
 	lines := strings.Split(plain, "\n")
 	wantHR := strings.Repeat("─", width)
 	foundHR := false
+	foundNested := false
+	foundQuote := false
 	var headerPipes []int
 	var rowPipes [][]int
 	for _, line := range lines {
@@ -138,13 +140,13 @@ func TestMarkdown2Fixture(t *testing.T) {
 			foundHR = true
 		}
 		if strings.HasPrefix(line, "  • nested") {
-			// nested bullet indented two spaces per level
+			foundNested = true
 		}
 		if strings.Contains(line, "nested bullet") && !strings.HasPrefix(line, "  • ") {
 			t.Errorf("nested bullet line = %q, want %q prefix", line, "  • ")
 		}
 		if strings.Contains(line, "│") && strings.Contains(line, "quoted text") {
-			// dim bar verified present in plain text form
+			foundQuote = true
 		}
 		if strings.Contains(line, "Name") && strings.Contains(line, "Role") && strings.Contains(line, "Score") {
 			headerPipes = md2PipePositions(line)
@@ -155,6 +157,12 @@ func TestMarkdown2Fixture(t *testing.T) {
 	}
 	if !foundHR {
 		t.Errorf("plain output missing full-width rule %q:\n%s", wantHR, plain)
+	}
+	if !foundNested {
+		t.Errorf("plain output missing nested bullet line:\n%s", plain)
+	}
+	if !foundQuote {
+		t.Errorf("plain output missing quoted text line:\n%s", plain)
 	}
 	if len(headerPipes) == 0 {
 		t.Fatalf("table header line not found:\n%s", plain)

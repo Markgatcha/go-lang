@@ -602,9 +602,7 @@ const (
 // Leading and trailing pipes are optional; "\|" is a literal pipe.
 func md2SplitTableRow(raw string) []string {
 	t := strings.TrimSpace(raw)
-	if strings.HasPrefix(t, "|") {
-		t = t[1:]
-	}
+	t = strings.TrimPrefix(t, "|")
 	if strings.HasSuffix(t, "|") && !strings.HasSuffix(t, "\\|") {
 		t = t[:len(t)-1]
 	}

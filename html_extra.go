@@ -224,18 +224,6 @@ func htmlOptionCards(e *Element) string {
 	return b.String()
 }
 
-func htmlCarousel(e *Element, state map[string]any) string {
-	children := anyListOf(e.Get("children"))
-	if len(children) == 0 {
-		return ""
-	}
-	dots := "o"
-	for i := 1; i < len(children); i++ {
-		dots += " ."
-	}
-	return renderHTMLAny(children[0], state) + "<div class=\"sub\">" + dots + "</div>"
-}
-
 func htmlMarkdown(e *Element) string {
 	text := anyTextOf(e.Get("textMarkdown"))
 	if text == "" {

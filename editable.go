@@ -223,9 +223,9 @@ func (r *Renderer) editableRows(raw any, cols []editableColDef) ([]editableColDe
 			continue
 		}
 		rr := rawRow{id: editableStringField(item, "id")}
-		switch item.(type) {
+		switch v := item.(type) {
 		case []any:
-			rr.vals = item.([]any)
+			rr.vals = v
 		case *Object, *Element, map[string]any:
 			if val, ok := editableGet(item, "values"); ok {
 				rr.vals = anyList(val)
