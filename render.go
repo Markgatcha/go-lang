@@ -975,6 +975,13 @@ func (r *Renderer) groupLines(e *Element, width int, kind string, focused bool) 
 
 func (r *Renderer) imageLines(e *Element, width int) []string {
 	src := e.String("src")
+	if r.Color && src != "" {
+		if img, err := loadImage(src); err == nil {
+			if lines, ok := imageBlockLines(img, width); ok {
+				return lines
+			}
+		}
+	}
 	alt := e.String("alt")
 	if alt == "" {
 		alt = "image"
