@@ -1,0 +1,3 @@
+data = Query("get_github_repos", {}, {rows: []})
+tbl = Table([Col("Repo", data.rows.name), Col("Stars", data.rows.stargazers_count, "number"), Col("Forks", data.rows.forks_count, "number")])
+root = Stack([CardHeader("GitHub repos (live Query)", "stdlib HTTP tool, no API key: go run ./cmd/go-lang -demo live -live https://api.github.com/users/Markgatcha/repos"), tbl])

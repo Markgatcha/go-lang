@@ -59,6 +59,7 @@ func main() {
 		tour       = flag.Bool("tour", false, "cycle focus through interactive elements (accessibility tour)")
 		htmlPath   = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
 		jsonOut    = flag.Bool("json", false, "print the result as JSON after rendering")
+		liveURL    = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -84,6 +85,10 @@ func main() {
 	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
 	parser := oui.NewParser(lib)
 
+	if *liveURL != "" && *stdin {
+		fmt.Fprintln(os.Stderr, "go-lang: -live needs a -demo or -file source, not stdin")
+		os.Exit(2)
+	}
 	if *tour && *stdin {
 		fmt.Fprintln(os.Stderr, "go-lang: -tour needs a -demo or -file source, not stdin")
 		os.Exit(2)
@@ -124,6 +129,8 @@ func main() {
 		src = oui.DashboardExample
 	case strings.EqualFold(*demo, "repos"):
 		src = oui.ReposExample
+	case strings.EqualFold(*demo, "live"):
+		src = oui.LiveExample
 	case strings.EqualFold(*demo, "signup"), *demo == "":
 		src = oui.SignupExample
 	default:
@@ -131,15 +138,29 @@ func main() {
 		os.Exit(2)
 	}
 
+	var parseOpts []oui.Option
+	if *liveURL != "" {
+		tools := map[string]oui.ToolFunc{}
+		for _, q := range oui.Parse(string(src), lib).Queries {
+			if !q.Mutation {
+				tools[q.Tool] = oui.HTTPTool(*liveURL)
+			}
+		}
+		if len(tools) > 0 {
+			parseOpts = append(parseOpts, oui.WithTools(tools))
+		}
+		parser = oui.NewParser(lib, parseOpts...)
+	}
+
 	if *once {
-		result := oui.Parse(string(src), lib)
+		result := oui.Parse(string(src), lib, parseOpts...)
 		fmt.Println(renderer.Render(result))
 		exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
 		return
 	}
 
 	if *tour {
-		result := oui.Parse(string(src), lib)
+		result := oui.Parse(string(src), lib, parseOpts...)
 		focusables := oui.Focusables(result.Root)
 		if len(focusables) == 0 {
 			fmt.Println("no focusable elements")

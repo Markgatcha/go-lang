@@ -16,3 +16,8 @@ var DashboardExample []byte
 //
 //go:embed examples/repos.lang
 var ReposExample []byte
+
+// LiveExample queries a live JSON endpoint through a host tool.
+//
+//go:embed examples/live.lang
+var LiveExample []byte
