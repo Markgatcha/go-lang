@@ -3,5 +3,6 @@
 # breaks conformance (grammar/004-comment-strip) on windows CI.
 * text=auto eol=lf
 *.png binary
+*.gif binary
 *.mp4 binary
 *.exe binary

@@ -11,7 +11,9 @@ Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
 **59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **44 components** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
 
-![demo](docs/demo.png)
+[![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+
+![demo](docs/demo.gif)
 
 ## Quickstart
 
