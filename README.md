@@ -158,13 +158,12 @@ stream chunks -> Parser -> Evaluator -> Result -> Renderer -> terminal
 
 Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-- Parse signup (whole feed): ~59µs/op; render: ~5µs/op
-- Feed byte-by-byte: ~9.9ms/op - by design each Feed re-evaluates the
+- Parse signup (whole feed): ~220µs/op; render: ~28µs/op
+- Feed byte-by-byte: ~40ms/op - by design each Feed re-evaluates the
   prepared program (spec streaming semantics with auto-closed partial
   statements), so feed LLM-sized chunks for best throughput
-- Render dashboard: ~20µs/op; render repos table: ~7µs/op
-- MergeStatements (dashboard + patch): ~46µs/op; ParseMessage: ~2.5µs/op
-- MergeStatements (dashboard + patch): ~46µs/op; ParseMessage: ~2.4µs/op
+- Render dashboard: ~89µs/op; render repos table: ~30µs/op
+- MergeStatements (dashboard + patch): ~150µs/op; ParseMessage: ~7µs/op
 
 Pathological inputs (deep nesting, 20k-term concatenation chains,
 100KB strings) stay under ~60ms each (see robustness_test.go).
