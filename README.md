@@ -9,6 +9,10 @@ charts, tabs, and buttons - updating live while the answer streams.
 
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
+**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **44 components** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
+
+![demo](docs/demo.png)
+
 ## Quickstart
 
 You need Go 1.27 or newer. There are no other dependencies.
@@ -29,6 +33,7 @@ More demos:
 ```bash
 go run ./cmd/go-lang -demo dashboard   # KPIs, tabs, table, bar chart, slider
 go run ./cmd/go-lang -demo repos       # reactive $variables + @Filter/@Sort table
+go run ./cmd/go-lang -demo live -live https://api.github.com/users/Markgatcha/repos  # live Query over stdlib HTTP
 go run ./cmd/go-lang -once -file examples/dashboard.lang
 cat examples/signup.lang | go run ./cmd/go-lang -stdin
 ```
@@ -95,8 +100,16 @@ Language support:
 - Streaming: feed any chunk sizes; partial statements buffer, and
   unresolved references inside arrays are omitted while streaming
   (per the OpenUI Lang spec).
-- Conformance: passes all 59 vendored upstream level-1 fixtures
-  (testdata/conformance/1.0) - see conformance_test.go.
+- Conformance: passes all 59 vendored upstream level-1 fixtures and
+  all 12 level-2 interaction cases (testdata/conformance/1.0) - see
+  conformance_test.go and interactions_test.go.
+- Interactions: `NewSession` runs clicks and typing against a live
+  program - `@Set`/`@Reset` mutate state, `@Run` invokes registered
+  tools (stopping the plan when a tool is missing), and
+  `@ToAssistant`/`@OpenUrl`/custom actions surface as host events.
+- Live data: `HTTPTool(url)` executes any Query tool over plain
+  HTTP with the standard library - no API key, no dependencies;
+  failures fall back to the program's declared defaults.
 
 ## Library usage
 
@@ -188,8 +201,8 @@ See `CONTRIBUTING.md` before sending changes.
 - Raw-terminal interaction: arrow-key focus, typing into fields, Enter
   dispatching `@ToAssistant`/`@Set` (the `Actions` API is ready for hosts).
 - Scrolling for content taller than the terminal, and mouse support.
-- Host tool providers beyond fallbacks, plus more LibrarySpec components.
-- A second target using the same AST (HTML export; Unity C# port).
+- More LibrarySpec components (44 today) and more built-in host tools.
+- A Unity C# port of the terminal renderer (same AST; HTML export shipped).
 
 ## Links
 
