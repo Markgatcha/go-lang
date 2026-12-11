@@ -77,7 +77,7 @@ func TestConformance(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("conformance level1: %d passed, %d failed, %d cases also have level2 interactions (skipped)", passed, failed, level2)
+	t.Logf("conformance level1: %d passed, %d failed, %d cases also have level2 interactions (run by TestConformanceLevel2)", passed, failed, level2)
 	if failed > 0 {
 		t.Errorf("conformance: %d case(s) failing (see subtests)", failed)
 	}
