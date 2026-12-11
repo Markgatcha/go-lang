@@ -1,0 +1,157 @@
+// Command go-lang renders a streaming OpenUI Lang source as terminal UI.
+//
+// Modes:
+//
+//	go run ./cmd/go-lang                  animated streaming demo (sign-up form)
+//	go run ./cmd/go-lang -demo dashboard  animated streaming demo (dashboard)
+//	go run ./cmd/go-lang -demo repos      reactive searchable table demo
+//	go run ./cmd/go-lang -file f.lang     stream-render a file
+//	go run ./cmd/go-lang -stdin           render lines arriving on stdin, live
+//	go run ./cmd/go-lang -once -file f    render a single static frame
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	oui "github.com/Markgatcha/go-lang"
+)
+
+func draw(result *oui.Result, r *oui.Renderer) {
+	fmt.Print("\033[H\033[2J")
+	fmt.Println(r.Render(result))
+}
+
+func summary(result *oui.Result, bytes int) int {
+	stmts := 0
+	var errs []oui.Error
+	if result != nil {
+		stmts = result.Statements
+		errs = result.Errors
+	}
+	fmt.Printf("[go-lang] %d statements, %d bytes, %d parse errors\n", stmts, bytes, len(errs))
+	for _, e := range errs {
+		fmt.Fprintf(os.Stderr, "parse error: %s %s %s\n", e.Code, e.Component, e.Message)
+	}
+	if len(errs) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	var (
+		file       = flag.String("file", "", "OpenUI Lang source file")
+		demo       = flag.String("demo", "", "built-in demo: signup (default), dashboard or repos")
+		stdin      = flag.Bool("stdin", false, "stream-render from stdin")
+		once       = flag.Bool("once", false, "render one static frame (no animation)")
+		width      = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
+		noColor    = flag.Bool("no-color", false, "disable ANSI colors")
+		delay      = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
+		inspect    = flag.Bool("inspect", false, "print parse inspection after rendering")
+		listDemos  = flag.Bool("list", false, "list built-in demos and example files")
+		maxLines   = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
+		colorForce = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
+	)
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprintf(out, "go-lang - render streaming OpenUI Lang as terminal UI\n\n")
+		fmt.Fprintf(out, "Usage:\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang [flags]\n\n")
+		fmt.Fprintf(out, "Examples:\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo repos -width 96\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -file examples/dashboard.lang -once\n")
+		fmt.Fprintf(out, "  cat examples/signup.lang | go run ./cmd/go-lang -stdin\n\n")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if *listDemos {
+		writeDemos(os.Stdout)
+		return
+	}
+
+	visited := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	lib := oui.TerminalLibrary()
+	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
+	parser := oui.NewParser(lib)
+
+	if *stdin {
+		scanner := bufio.NewScanner(os.Stdin)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		bytes := 0
+		var prevRoot *oui.Element
+		var result *oui.Result
+		for scanner.Scan() {
+			line := scanner.Text() + "\n"
+			bytes += len(line)
+			result = parser.Feed(line)
+			if result.Root != nil && result.Root != prevRoot {
+				draw(result, renderer)
+				prevRoot = result.Root
+			}
+		}
+		result = parser.Finish()
+		if result.Root != nil && result.Root != prevRoot {
+			draw(result, renderer)
+		}
+		exitWithSummary(result, bytes, *inspect)
+		return
+	}
+
+	var src []byte
+	switch {
+	case *file != "":
+		b, err := os.ReadFile(*file)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang:", err)
+			os.Exit(2)
+		}
+		src = b
+	case strings.EqualFold(*demo, "dashboard"):
+		src = oui.DashboardExample
+	case strings.EqualFold(*demo, "repos"):
+		src = oui.ReposExample
+	case strings.EqualFold(*demo, "signup"), *demo == "":
+		src = oui.SignupExample
+	default:
+		fmt.Fprintf(os.Stderr, "go-lang: unknown demo %q (try -list)\n", *demo)
+		os.Exit(2)
+	}
+
+	if *once {
+		result := oui.Parse(string(src), lib)
+		fmt.Println(renderer.Render(result))
+		exitWithSummary(result, len(src), *inspect)
+		return
+	}
+
+	// Animated streaming: feed the source in small chunks so components
+	// appear the moment their statement completes, like a live LLM
+	// stream driving a OpenUI renderer. Partial programs render what
+	// they have so far (the engine auto-closes open brackets).
+	runes := []rune(string(src))
+	const step = 6
+	var result *oui.Result
+	for i := 0; i < len(runes); i += step {
+		j := i + step
+		if j > len(runes) {
+			j = len(runes)
+		}
+		result = parser.Feed(string(runes[i:j]))
+		if result.Root != nil {
+			draw(result, renderer)
+		}
+		if *delay > 0 {
+			time.Sleep(time.Duration(*delay) * time.Millisecond)
+		}
+	}
+	result = parser.Finish()
+	draw(result, renderer)
+	exitWithSummary(result, len(src), *inspect)
+}

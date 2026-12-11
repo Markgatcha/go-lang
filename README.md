@@ -84,7 +84,7 @@ for that edit).
 Language support:
 
 - Reactive state: `$variables` with declared defaults, read anywhere
-  (`"Showing " + $days + " days"`). `Parser.SetVariable` re-evaluates
+  (`"Showing " + $days + " days"`). `Parser.SetState` re-evaluates
   every reader, like the reference renderer's two-way binding.
 - Expressions: operators (`+ - * / % == != < <= > >= && || !`),
   ternaries, member access (`sorted.name` plucks a column), indexing.
@@ -101,27 +101,19 @@ Language support:
 ```go
 import golang "github.com/Markgatcha/go-lang"
 
-p := golang.NewParser(
-    golang.WithInitialState(map[string]string{"days": "30"}),
-    golang.WithTool("get_rows", func(name string, args *golang.Value) *golang.Value {
-        // return live rows; falls back to the declared fallback when absent
-        return args
-    }),
-)
+lib := golang.TerminalLibrary()
+p := golang.NewParser(lib, golang.WithState(map[string]any{"$days": "30"}))
 chunks := []string{"root = Stack([title])\n", "title = TextContent(\"Hi\")\n"} // from your LLM stream
 for _, chunk := range chunks {
-    p.Feed(chunk)
-    frame := golang.NewRenderer(80, true).RenderParser(p)
-    fmt.Println(frame)
+    result := p.Feed(chunk) // evaluated snapshot: root element tree, state, queries, errors
+    fmt.Println(golang.NewRenderer(80, true).Render(result))
 }
-p.Finish()
-p.SetVariable("days", "90") // user picked 90 days: every reader updates
+p.SetState("days", "90") // user picked 90 days: every reader updates
 
 merged := golang.MergeStatements(previousProgram, patchProgram)
 msg := golang.ParseMessage(storedMessage) // OpenUI 1.0 message protocol
-parser := golang.NewParserFromMessage(storedMessage)
-events := golang.Actions(parser.Root()) // @ToAssistant/@Set/... for your host
-result := parser.Result()               // root, state, errors, streaming flag
+parser := golang.NewParserFromMessage(storedMessage, lib)
+result := parser.Finish() // root element, state, queries (host tools), errors
 ```
 
 ## API at a glance
@@ -142,25 +134,26 @@ result := parser.Result()               // root, state, errors, streaming flag
 ## How it works
 
 ```text
-stream chunks -> Parser -> Resolver -> Renderer -> terminal
+stream chunks -> Parser -> Evaluator -> Result -> Renderer -> terminal
                  |            |           |
                  |            |           +- Stack/Card layout, widgets, ANSI color
-                 |            |              (single-scan width fitting, cached tree)
-                 |            +- refs + $state + builtins + tools
-                 |               (re-resolves only when statements change)
-                 +- byte buffer, incremental statements, error recovery
+                 |            |              (named props, bindings resolved)
+                 |            +- library validation/coercion, $state,
+                 |               @builtins, Query/Mutation collection
+                 +- prepare (fences/comments) -> lexer -> statements
+                    (pending tail auto-closed, like the spec)
 ```
 
 ## Performance
 
 Checked-in benchmarks (`go test -run BENCHNONE -bench . -benchmem`, i5-13420H):
 
-- Feed whole signup example: ~32µs/op
-- Feed byte-by-byte (worst case): ~165µs/op, 261 allocs/op - a
-  zero-allocation boundary prescan skips parse attempts on partial
-  statements, vs ~715µs/op and 8,286 allocs/op before it
-- Render signup / reactive repos table: ~13µs/op
-- Render dashboard (KPIs, cards, table, chart, slider): ~43µs/op
+- Parse + render signup: ~12µs/op render, ~59µs/op whole-feed parse/eval
+- Feed byte-by-byte: ~9.9ms/op - by design each Feed re-evaluates the
+  prepared program (spec streaming semantics with auto-closed partial
+  statements), so feed LLM-sized chunks for best throughput
+- Render dashboard: ~26µs/op; render repos table: ~6µs/op
+- MergeStatements (dashboard + patch): ~46µs/op; ParseMessage: ~2.4µs/op
 
 Pathological inputs (deep nesting, 20k-term concatenation chains,
 100KB strings) stay under ~60ms each (see robustness_test.go).

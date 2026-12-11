@@ -163,8 +163,8 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 			e.state[name] = v
 		}
 	}
-	if cfg.live {
-		e.state = cfg.state
+	for name, v := range cfg.state {
+		e.state[name] = v
 	}
 
 	// Queries and mutations: their arguments are evaluated here so the
@@ -178,10 +178,10 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 		}
 		e.current = name
 		q := Query{ID: name, Mutation: st.kind == stmtMutation}
+		e.reading = len(e.reads)
+		e.reads = append(e.reads, nil)
 		kids := st.expr.kids
 		if len(kids) > 0 {
-			e.reading = len(e.reads)
-			e.reads = append(e.reads, nil)
 			q.Tool = jsString(e.eval(kids[0], false))
 			if len(kids) > 1 {
 				e.eval(kids[1], false)
@@ -240,7 +240,11 @@ func queryCycles(queries []Query, reads [][]string) [][]string {
 	var visit func(i int)
 	visit = func(i int) {
 		path = append(path, i)
-		for _, dep := range reads[i] {
+		var deps []string
+		if i < len(reads) {
+			deps = reads[i]
+		}
+		for _, dep := range deps {
 			at := -1
 			for k, p := range path {
 				if queries[p].ID == dep {

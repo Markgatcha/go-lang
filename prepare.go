@@ -117,7 +117,7 @@ func scanCodeLine(line string, open *bool, depth *int) {
 
 // statementStartLine is the reference's STATEMENT_START: text that opens a
 // statement, allowing the name and the = to sit on different lines.
-var statementStartLine = regexp.MustCompile(`^\s*\$?[A-Za-z_]\w*\s*=(?!=)`)
+var statementStartLine = regexp.MustCompile(`^\s*\$?[A-Za-z_]\w*\s*=(?:[^=]|$)`)
 
 // startsProgram reports whether a fenced block's first code line, after
 // blank and comment lines, starts a statement.

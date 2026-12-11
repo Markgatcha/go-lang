@@ -47,9 +47,6 @@ const (
 )
 
 // reservedWords are the keywords: none of them is a call.
-func isKeyword(name string) bool {
-	return name == "true" || name == "false" || name == "null"
-}
 
 // builtinFunctions are the @functions of language.md, section 3.4.
 var builtinFunctions = map[string]bool{

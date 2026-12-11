@@ -115,6 +115,9 @@ func plainDeep(v any) any {
 			return out
 		}
 	case *Object:
+		if t == nil {
+			return v
+		}
 		var out *Object
 		for _, k := range t.Keys() {
 			item, _ := t.Get(k)
@@ -131,6 +134,9 @@ func plainDeep(v any) any {
 			return out
 		}
 	case *Element:
+		if t == nil {
+			return v
+		}
 		if props, ok := plainDeep(t.Props).(*Object); ok && props != t.Props {
 			c := *t
 			c.Props = props

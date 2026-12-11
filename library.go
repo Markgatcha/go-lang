@@ -256,11 +256,11 @@ func (c *compiler) signature(name string, def any) *Signature {
 
 // applyDescriptions copies the per-component signature and description text
 // and marks the bindable props, which only the signature records.
-func (lib *Library) applyDescriptions(top *oMap) {
+func (l *Library) applyDescriptions(top *oMap) {
 	if components, ok := top.get("components").(*oMap); ok {
 		for _, name := range components.keys {
 			entry, _ := components.get(name).(*oMap)
-			comp := lib.byName[name]
+			comp := l.byName[name]
 			if comp == nil || entry == nil {
 				continue
 			}
@@ -272,7 +272,7 @@ func (lib *Library) applyDescriptions(top *oMap) {
 			}
 		}
 	}
-	for key, from := range map[string]map[string]*Signature{"functions": lib.Functions, "actions": lib.Actions} {
+	for key, from := range map[string]map[string]*Signature{"functions": l.Functions, "actions": l.Actions} {
 		entries, _ := top.get(key).(*oMap)
 		if entries == nil {
 			continue
@@ -291,7 +291,7 @@ func (lib *Library) applyDescriptions(top *oMap) {
 	}
 }
 
-func (lib *Library) applyGroups(top *oMap) {
+func (l *Library) applyGroups(top *oMap) {
 	groups, _ := top.get("componentGroups").([]any)
 	for _, item := range groups {
 		g, ok := item.(*oMap)
@@ -299,13 +299,9 @@ func (lib *Library) applyGroups(top *oMap) {
 			continue
 		}
 		group := ComponentGroup{Name: g.str("name")}
-		for _, c := range g.strings("components") {
-			group.Components = append(group.Components, c)
-		}
-		for _, n := range g.strings("notes") {
-			group.Notes = append(group.Notes, n)
-		}
-		lib.Groups = append(lib.Groups, group)
+		group.Components = append(group.Components, g.strings("components")...)
+		group.Notes = append(group.Notes, g.strings("notes")...)
+		l.Groups = append(l.Groups, group)
 	}
 }
 

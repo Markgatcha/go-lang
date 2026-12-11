@@ -205,33 +205,55 @@ func lexWord(src string, i int, tokens []token) ([]token, int) {
 		}
 		i++
 	}
+	// Numbers: a digit here (possibly after a minus consumed above).
+	if i < n && src[i] >= '0' && src[i] <= '9' {
+		start := i
+		for i < n && src[i] >= '0' && src[i] <= '9' {
+			i++
+		}
+		if i+1 < n && src[i] == '.' && src[i+1] >= '0' && src[i+1] <= '9' {
+			i++
+			for i < n && src[i] >= '0' && src[i] <= '9' {
+				i++
+			}
+		}
+		if i < n && (src[i] == 'e' || src[i] == 'E') {
+			i++
+			if i < n && (src[i] == '+' || src[i] == '-') {
+				i++
+			}
+			for i < n && src[i] >= '0' && src[i] <= '9' {
+				i++
+			}
+		}
+		tok := token{kind: tNumber, pos: pos}
+		if num, ok := jsParseNumber(src[start:i]); ok {
+			tok.num = num
+		} else {
+			// A dangling exponent such as 1e: the token is not usable.
+			tok.bad = true
+		}
+		return append(tokens, tok), i
+	}
+	// Identifiers, keywords and type names.
 	start := i
-	for i < n && src[i] >= '0' && src[i] <= '9' {
+	for i < n && isIdentByte(src[i]) {
 		i++
 	}
-	if i+1 < n && src[i] == '.' && src[i+1] >= '0' && src[i+1] <= '9' {
-		i++
-		for i < n && src[i] >= '0' && src[i] <= '9' {
-			i++
-		}
+	word := src[start:i]
+	switch word {
+	case "true":
+		return append(tokens, token{kind: tTrue, text: word, pos: pos}), i
+	case "false":
+		return append(tokens, token{kind: tFalse, text: word, pos: pos}), i
+	case "null":
+		return append(tokens, token{kind: tNull, text: word, pos: pos}), i
 	}
-	if i < n && (src[i] == 'e' || src[i] == 'E') {
-		i++
-		if i < n && (src[i] == '+' || src[i] == '-') {
-			i++
-		}
-		for i < n && src[i] >= '0' && src[i] <= '9' {
-			i++
-		}
+	kind := tIdent
+	if src[start] >= 'A' && src[start] <= 'Z' {
+		kind = tType
 	}
-	tok := token{kind: tNumber, pos: pos}
-	if num, ok := jsParseNumber(src[start:i]); ok {
-		tok.num = num
-	} else {
-		// A dangling exponent such as 1e: the token is not usable.
-		tok.bad = true
-	}
-	return append(tokens, tok), i
+	return append(tokens, token{kind: kind, text: word, pos: pos}), i
 }
 
 // minusStartsNumber reports whether a minus starts a number literal: the

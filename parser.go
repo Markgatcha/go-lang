@@ -1,3 +1,14 @@
+// Package golang is a streaming OpenUI Lang engine for Go.
+//
+// A Parser is built from a Library (see LoadLibrary and
+// TerminalLibrary): the component specs a program may call, with
+// positional arguments mapped to named props. Feed streams a response
+// chunk at a time; each call returns a *Result -- the evaluated element
+// tree, the $state it declares, the Query/Mutation calls it wants, any
+// errors, and whether more text may complete it. The terminal Renderer
+// (render.go) draws a Result as native terminal UI. The parser core is
+// renderer agnostic, so the same Result can later target other
+// surfaces.
 package golang
 
 import (
@@ -185,24 +196,24 @@ func newProgram(stmts []*statement, count int) *program {
 }
 
 // add records a statement; pending marks one from the half-received tail.
-func (prog *program) add(s *statement, pending bool) {
+func (p *program) add(s *statement, pending bool) {
 	name := s.name
 	if pending {
-		if prog.pending == nil {
-			prog.pending = map[string]*statement{}
+		if p.pending == nil {
+			p.pending = map[string]*statement{}
 		}
-		if _, ok := prog.pending[name]; !ok {
-			prog.pendingOrder = append(prog.pendingOrder, name)
+		if _, ok := p.pending[name]; !ok {
+			p.pendingOrder = append(p.pendingOrder, name)
 		}
-		prog.pending[name] = s
-		if _, ok := prog.stmts[name]; ok {
+		p.pending[name] = s
+		if _, ok := p.stmts[name]; ok {
 			return
 		}
 	} else {
-		if _, ok := prog.stmts[name]; !ok {
-			prog.order = append(prog.order, name)
+		if _, ok := p.stmts[name]; !ok {
+			p.order = append(p.order, name)
 		}
-		prog.stmts[name] = s
+		p.stmts[name] = s
 	}
 }
 

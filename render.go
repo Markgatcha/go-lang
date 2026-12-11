@@ -1,0 +1,1301 @@
+package golang
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Renderer draws an evaluated OpenUI Lang element tree as terminal UI.
+// It is the terminal surface for a Library built with TerminalLibrary
+// (or any compatible LibrarySpec): components are dispatched by their
+// library type name and props are read by name.
+type Renderer struct {
+	Width       int
+	Color       bool
+	MaxLines    int // when > 0, output is truncated to this many lines
+	buttonCount int
+	state       map[string]any
+}
+
+// RendererOption configures a Renderer. See NewRenderer.
+type RendererOption func(*Renderer)
+
+// WithMaxLines truncates rendered output to n lines (plus a summary
+// line), which is handy for terminal panes of fixed height.
+func WithMaxLines(n int) RendererOption {
+	return func(r *Renderer) { r.MaxLines = n }
+}
+
+// NewRenderer returns a Renderer for the given terminal width (<=0 means
+// 72). Widths below 8 are clamped to 8.
+func NewRenderer(width int, color bool, opts ...RendererOption) *Renderer {
+	if width <= 0 {
+		width = 72
+	}
+	if width < 8 {
+		width = 8
+	}
+	r := &Renderer{Width: width, Color: color}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
+}
+
+// Render renders a parse Result: its root element, with $variable values
+// from the result available to bindings.
+func (r *Renderer) Render(result *Result) string {
+	return strings.Join(r.renderLines(result), "\n")
+}
+
+// RenderString renders an element tree without result state (bindings
+// resolve to their defaults or empty text).
+func (r *Renderer) RenderString(root *Element) string {
+	r.state = nil
+	lines := r.renderRoot(root)
+	return strings.Join(r.applyMaxLines(lines), "\n")
+}
+
+// RenderTo writes the rendered frame for result to w, one line at a
+// time, without building the joined string.
+func (r *Renderer) RenderTo(w io.Writer, result *Result) error {
+	for i, l := range r.renderLines(result) {
+		if i > 0 {
+			if _, err := io.WriteString(w, "\n"); err != nil {
+				return err
+			}
+		}
+		if _, err := io.WriteString(w, l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Renderer) renderLines(result *Result) []string {
+	r.state = nil
+	var root *Element
+	if result != nil {
+		root = result.Root
+		r.state = result.StateMap()
+	}
+	return r.applyMaxLines(r.renderRoot(root))
+}
+
+func (r *Renderer) renderRoot(root *Element) []string {
+	r.buttonCount = 0
+	if root == nil {
+		return []string{"(waiting for OpenUI Lang...)"}
+	}
+	return r.renderElement(root, r.Width)
+}
+
+func (r *Renderer) applyMaxLines(lines []string) []string {
+	if r.MaxLines > 0 && len(lines) > r.MaxLines {
+		more := len(lines) - r.MaxLines
+		lines = append(lines[:r.MaxLines], fmt.Sprintf("... (%d more lines)", more))
+	}
+	return lines
+}
+
+func (r *Renderer) styled(s, code string) string {
+	if !r.Color || code == "" {
+		return s
+	}
+	return "\x1b[" + code + "m" + s + "\x1b[0m"
+}
+
+// --- value helpers ---
+
+func (r *Renderer) resolve(v any) any {
+	if b, ok := v.(*Binding); ok {
+		if r.state != nil {
+			if val, ok := r.state[b.Name]; ok {
+				return val
+			}
+		}
+		return ""
+	}
+	return v
+}
+
+func anyNum(v any, def float64) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(n), 64); err == nil {
+			return f
+		}
+	case bool:
+		if n {
+			return 1
+		}
+		return 0
+	}
+	return def
+}
+
+func numProp(e *Element, name string, def float64) float64 {
+	if e == nil {
+		return def
+	}
+	return anyNum(e.Get(name), def)
+}
+
+func anyList(v any) []any {
+	switch t := v.(type) {
+	case nil:
+		return nil
+	case []any:
+		return t
+	default:
+		return []any{t}
+	}
+}
+
+func (r *Renderer) anyText(v any) string {
+	v = r.resolve(v)
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case float64:
+		return jsString(t)
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	case int:
+		return strconv.Itoa(t)
+	case int64:
+		return strconv.FormatInt(t, 10)
+	case *Element:
+		return elementText(t)
+	case *Object:
+		for _, k := range []string{"label", "title", "name", "value"} {
+			if val, ok := t.Get(k); ok {
+				return r.anyText(val)
+			}
+		}
+		if keys := t.Keys(); len(keys) > 0 {
+			val, _ := t.Get(keys[0])
+			return r.anyText(val)
+		}
+		return ""
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			parts = append(parts, r.anyText(item))
+		}
+		return strings.Join(parts, ", ")
+	case *Plan:
+		return "[action]"
+	}
+	return fmt.Sprint(v)
+}
+
+// elementText is the short text form of an element in scalar contexts.
+func elementText(e *Element) string {
+	if e == nil {
+		return ""
+	}
+	for _, name := range []string{"label", "text", "title", "value"} {
+		if s := e.String(name); s != "" {
+			return s
+		}
+	}
+	return e.Type
+}
+
+func itemLabelAny(r *Renderer, v any) string {
+	v = r.resolve(v)
+	switch t := v.(type) {
+	case *Element:
+		if s := t.String("label"); s != "" {
+			return s
+		}
+		if s := t.String("value"); s != "" {
+			return s
+		}
+		return elementText(t)
+	case *Object:
+		for _, k := range []string{"label", "title", "name", "value"} {
+			if val, ok := t.Get(k); ok {
+				return r.anyText(val)
+			}
+		}
+		return ""
+	}
+	return r.anyText(v)
+}
+
+func itemValueAny(r *Renderer, v any) string {
+	v = r.resolve(v)
+	switch t := v.(type) {
+	case *Element:
+		if s := t.String("value"); s != "" {
+			return s
+		}
+		return itemLabelAny(r, t)
+	case *Object:
+		if val, ok := t.Get("value"); ok {
+			return r.anyText(val)
+		}
+		return itemLabelAny(r, t)
+	}
+	return r.anyText(v)
+}
+
+func (r *Renderer) cellText(v any) string {
+	v = r.resolve(v)
+	if el, ok := v.(*Element); ok && el.Type == "Tag" {
+		return "[ " + el.String("label") + " ]"
+	}
+	return r.anyText(v)
+}
+
+// --- generic value rendering ---
+
+func (r *Renderer) renderAny(v any, width int) []string {
+	if width < 8 {
+		width = 8
+	}
+	v = r.resolve(v)
+	switch t := v.(type) {
+	case nil:
+		return nil
+	case *Element:
+		return r.renderElement(t, width)
+	case []any:
+		var lines []string
+		for _, item := range t {
+			lines = append(lines, r.renderAny(item, width)...)
+		}
+		return lines
+	case *Object:
+		var lines []string
+		for _, k := range t.Keys() {
+			val, _ := t.Get(k)
+			child := r.renderAny(val, width-2)
+			first := ""
+			if len(child) > 0 {
+				first = child[0]
+				child = child[1:]
+			}
+			lines = append(lines, truncVis(k+": "+first, width))
+			for _, cl := range child {
+				lines = append(lines, truncVis("  "+cl, width))
+			}
+		}
+		return lines
+	case *Plan:
+		return []string{r.styled(truncVis("[action: "+planNames(t)+"]", width), "35")}
+	case *Binding:
+		return wrapText(r.anyText(t), width)
+	default:
+		return wrapText(r.anyText(v), width)
+	}
+}
+
+func planNames(p *Plan) string {
+	names := make([]string, 0, len(p.Steps))
+	for _, s := range p.Steps {
+		names = append(names, s.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// --- component rendering ---
+
+func (r *Renderer) renderElement(e *Element, width int) []string {
+	if width < 8 {
+		width = 8
+	}
+	if e == nil {
+		return nil
+	}
+	if e.Unknown {
+		return r.genericLines(e, width)
+	}
+	switch e.Type {
+	case "Stack":
+		dir := e.String("direction")
+		if dir == "" {
+			dir = "column"
+		}
+		return r.stackLines(e.Elements("children"), width, dir, gapArg(numProp(e, "gap", float64(stackGapDefault(dir)))))
+	case "Card":
+		dir := e.String("direction")
+		if dir == "" {
+			dir = "column"
+		}
+		return r.cardLines(e, width, dir, gapArg(numProp(e, "gap", 1)))
+	case "CardHeader":
+		var lines []string
+		for _, l := range wrapText(e.String("title"), width) {
+			lines = append(lines, r.styled(l, "1"))
+		}
+		if sub := e.String("subtitle"); sub != "" {
+			for _, l := range wrapText(sub, width) {
+				lines = append(lines, r.styled(l, "2"))
+			}
+		}
+		return lines
+	case "TextContent":
+		size := e.String("size")
+		code := ""
+		if strings.Contains(size, "heavy") {
+			code = "1;4"
+		} else if strings.Contains(size, "large") {
+			code = "1"
+		} else if size == "small" {
+			code = "2"
+		}
+		lines := wrapText(r.anyText(e.Get("text")), width)
+		for i := range lines {
+			lines[i] = r.styled(lines[i], code)
+		}
+		return lines
+	case "Form":
+		return r.formLines(e, width)
+	case "FormControl":
+		var lines []string
+		if label := e.String("label"); label != "" {
+			lines = append(lines, r.styled(truncVis(label, width), "1"))
+		}
+		lines = append(lines, r.renderAny(e.Get("input"), width)...)
+		if hint := e.String("hint"); hint != "" {
+			for _, hl := range wrapText(hint, width) {
+				lines = append(lines, r.styled(hl, "2"))
+			}
+		}
+		return lines
+	case "Input":
+		return []string{r.inputLine(e, width)}
+	case "TextArea":
+		return r.textAreaLines(e, width)
+	case "Select":
+		return r.selectLines(e, width)
+	case "Button":
+		return []string{r.buttonLine(e, width)}
+	case "Buttons":
+		return r.buttonsLines(e, width)
+	case "Tabs":
+		return r.tabsLines(e, width)
+	case "Table":
+		return r.tableLines(e, width)
+	case "BarChart":
+		return r.barLines(e, width)
+	case "LineChart":
+		return r.lineChartLines(e, width)
+	case "Series":
+		return r.seriesLines(e, width)
+	case "Metric":
+		return r.metricLines(e, width)
+	case "Callout":
+		return r.calloutLines(e, width)
+	case "Tag":
+		return []string{r.tagLine(e, width)}
+	case "Modal":
+		return r.modalLines(e, width)
+	case "Slider":
+		return r.sliderLines(e, width)
+	case "CheckBoxGroup":
+		return r.groupLines(e, width, "checkbox")
+	case "RadioGroup":
+		return r.groupLines(e, width, "radio")
+	case "SwitchGroup":
+		return r.groupLines(e, width, "switch")
+	case "CheckBoxItem":
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "checkbox"), width)}
+	case "RadioItem":
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "radio"), width)}
+	case "SwitchItem":
+		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "switch"), width)}
+	case "Image":
+		return r.imageLines(e, width)
+	case "CodeBlock":
+		return r.codeBlockLines(e, width)
+	case "ListBlock":
+		return r.listLines(e, width, false)
+	case "ListItem":
+		return r.listItemLines(e, width)
+	case "Steps":
+		return r.listLines(e, width, true)
+	case "Skeleton":
+		return r.skeletonLines(e, width)
+	case "Label":
+		var lines []string
+		for _, l := range wrapText(e.String("text"), width) {
+			lines = append(lines, r.styled(l, "1"))
+		}
+		return lines
+	case "IconText":
+		return r.iconTextLines(e, width)
+	case "InlineHeader":
+		var lines []string
+		for _, l := range wrapText(e.String("title"), width) {
+			lines = append(lines, r.styled(l, "1"))
+		}
+		if sub := e.String("subtitle"); sub != "" {
+			for _, l := range wrapText(sub, width) {
+				lines = append(lines, r.styled(l, "2"))
+			}
+		}
+		return lines
+	case "Divider", "Separator":
+		return []string{r.styled(strings.Repeat("─", width), "90")}
+	case "Spacer":
+		n := int(numProp(e, "count", 1))
+		if n < 0 {
+			n = 0
+		}
+		if n > 5 {
+			n = 5
+		}
+		return make([]string, n)
+	default:
+		return r.genericLines(e, width)
+	}
+}
+
+func stackGapDefault(dir string) int {
+	if dir == "row" {
+		return 1
+	}
+	return 0
+}
+
+func gapArg(g float64) int {
+	n := int(g)
+	if n < 0 {
+		n = 0
+	}
+	if n > 3 {
+		n = 3
+	}
+	return n
+}
+
+func (r *Renderer) stackLines(children []*Element, width int, dir string, gap int) []string {
+	if dir == "row" {
+		return r.rowLines(children, width, gap)
+	}
+	var lines []string
+	for i, ch := range children {
+		bl := r.renderElement(ch, width)
+		if i > 0 {
+			for g := 0; g < gap; g++ {
+				lines = append(lines, "")
+			}
+		}
+		lines = append(lines, bl...)
+	}
+	return lines
+}
+
+func (r *Renderer) rowLines(children []*Element, width int, gap int) []string {
+	n := len(children)
+	if n == 0 {
+		return nil
+	}
+	if n == 1 {
+		return r.renderElement(children[0], width)
+	}
+	sep := 2
+	colW := (width - sep*(n-1)) / n
+	if colW < 8 {
+		colW = 8
+	}
+	blocks := make([][]string, n)
+	height := 0
+	for i, ch := range children {
+		blocks[i] = r.renderElement(ch, colW)
+		if len(blocks[i]) > height {
+			height = len(blocks[i])
+		}
+	}
+	var lines []string
+	for row := range height {
+		parts := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			cell := ""
+			if row < len(blocks[i]) {
+				cell = blocks[i][row]
+			}
+			parts = append(parts, fitVis(cell, colW))
+		}
+		lines = append(lines, strings.TrimRight(strings.Join(parts, strings.Repeat(" ", sep)), " "))
+	}
+	return lines
+}
+
+func borderCode(variant string) string {
+	switch variant {
+	case "info":
+		return "38;5;81"
+	case "success":
+		return "38;5;84"
+	case "warning":
+		return "38;5;214"
+	case "error", "danger":
+		return "38;5;203"
+	case "elevated":
+		return "1;38;5;255"
+	default:
+		return "38;5;244"
+	}
+}
+
+func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []string {
+	code := borderCode(e.String("variant"))
+	innerW := width - 4
+	if innerW < 6 {
+		return r.stackLines(e.Elements("children"), width, dir, gap)
+	}
+	inner := r.stackLines(e.Elements("children"), innerW, dir, gap)
+	lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
+	for _, cl := range inner {
+		lines = append(lines, r.styled("│", code)+" "+fitVis(cl, innerW)+" "+r.styled("│", code))
+	}
+	lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
+	return lines
+}
+
+func (r *Renderer) formLines(e *Element, width int) []string {
+	var lines []string
+	for i, f := range e.Elements("fields") {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, r.renderElement(f, width)...)
+	}
+	buttons := e.Elements("buttons")
+	if len(buttons) > 0 {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		for _, b := range buttons {
+			lines = append(lines, r.renderElement(b, width)...)
+		}
+	}
+	return lines
+}
+
+func (r *Renderer) fieldLine(display string, width int, placeholder bool) string {
+	innerW := width - 4
+	if innerW < 8 {
+		innerW = 8
+	}
+	line := "[ " + fitVis(display, innerW) + " ]"
+	if placeholder {
+		return r.styled(line, "2")
+	}
+	return line
+}
+
+func (r *Renderer) inputDisplay(e *Element) (string, bool) {
+	typ := e.String("type")
+	val := r.resolve(e.Get("value"))
+	if s, ok := val.(string); ok && s != "" {
+		if typ == "password" {
+			return strings.Repeat("•", len([]rune(s))), false
+		}
+		return s, false
+	}
+	if val != nil {
+		if txt := r.anyText(val); txt != "" {
+			return txt, false
+		}
+	}
+	if ph := e.String("placeholder"); ph != "" {
+		return ph, true
+	}
+	if typ != "" {
+		return typ, true
+	}
+	return "input", true
+}
+
+func (r *Renderer) inputLine(e *Element, width int) string {
+	display, placeholder := r.inputDisplay(e)
+	return r.fieldLine(display, width, placeholder)
+}
+
+func (r *Renderer) textAreaLines(e *Element, width int) []string {
+	rows := int(numProp(e, "rows", 3))
+	if rows < 1 {
+		rows = 1
+	}
+	if rows > 8 {
+		rows = 8
+	}
+	display, placeholder := r.inputDisplay(e)
+	lines := []string{r.fieldLine(display, width, placeholder)}
+	for i := 1; i < rows; i++ {
+		lines = append(lines, r.fieldLine("", width, false))
+	}
+	return lines
+}
+
+func (r *Renderer) selectLines(e *Element, width int) []string {
+	items := anyList(e.Get("items"))
+	selected := r.anyText(e.Get("value"))
+	display := selected
+	placeholder := display == ""
+	if placeholder {
+		display = e.String("placeholder")
+	}
+	if display == "" && len(items) > 0 {
+		display = itemLabelAny(r, items[0])
+		placeholder = true
+	}
+	if display == "" {
+		display = "Select"
+		placeholder = true
+	}
+	lines := []string{r.fieldLine(display+" v", width, placeholder)}
+	for i, it := range items {
+		if i >= 5 {
+			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
+			break
+		}
+		label := itemLabelAny(r, it)
+		marker := "-"
+		code := "2"
+		if itemValueAny(r, it) == selected || label == selected {
+			marker = ">"
+			code = "1"
+		}
+		lines = append(lines, r.styled(truncVis("  "+marker+" "+label, width), code))
+	}
+	return lines
+}
+
+func (r *Renderer) buttonLine(e *Element, width int) string {
+	focused := r.buttonCount == 0
+	r.buttonCount++
+	label := e.String("label")
+	variant := e.String("variant")
+	if label == "" {
+		label = "Button"
+	}
+	prefix := "  "
+	if focused {
+		prefix = "> "
+	}
+	text := prefix + "[ " + label + " ]"
+	if variant == "primary" {
+		if focused {
+			text = r.styled(text, "1;7")
+		} else {
+			text = r.styled(text, "7")
+		}
+	} else if focused {
+		text = r.styled(text, "1")
+	} else {
+		text = r.styled(text, "2")
+	}
+	return truncVis(text, width)
+}
+
+func (r *Renderer) buttonsLines(e *Element, width int) []string {
+	buttons := e.Elements("buttons")
+	dir := e.String("direction")
+	if dir == "column" {
+		var lines []string
+		for _, b := range buttons {
+			lines = append(lines, r.renderElement(b, width)...)
+		}
+		return lines
+	}
+	parts := make([]string, 0, len(buttons))
+	for _, b := range buttons {
+		parts = append(parts, r.buttonLine(b, width))
+	}
+	return []string{truncVis(strings.Join(parts, " "), width)}
+}
+
+func (r *Renderer) tabsLines(e *Element, width int) []string {
+	items := e.Elements("items")
+	if len(items) == 0 {
+		return []string{r.styled("(no tabs)", "2")}
+	}
+	segs := make([]string, 0, len(items))
+	for i, it := range items {
+		seg := " " + it.String("trigger") + " "
+		if i == 0 {
+			segs = append(segs, r.styled(seg, "1;4"))
+		} else {
+			segs = append(segs, r.styled(seg, "2"))
+		}
+	}
+	header := truncVis(strings.Join(segs, "|"), width)
+	lines := []string{header, r.styled(strings.Repeat("─", width), "90")}
+	lines = append(lines, r.renderAny(items[0].Get("content"), width)...)
+	return lines
+}
+
+func (r *Renderer) metricLines(e *Element, width int) []string {
+	value := r.anyText(e.Get("value"))
+	head := r.styled(value, "1")
+	if trend := e.String("trend"); trend != "" {
+		code := "2"
+		if strings.HasPrefix(trend, "+") {
+			code = "38;5;84"
+		} else if strings.HasPrefix(trend, "-") {
+			code = "38;5;203"
+		}
+		head += r.styled(" "+trend, code)
+	}
+	lines := []string{truncVis(head, width)}
+	if label := e.String("label"); label != "" {
+		lines = append(lines, r.styled(truncVis(label, width), "2"))
+	}
+	return lines
+}
+
+func (r *Renderer) calloutLines(e *Element, width int) []string {
+	variant := e.String("variant")
+	if variant == "" {
+		variant = "info"
+	}
+	code := borderCode(variant)
+	icon := "-"
+	switch variant {
+	case "info":
+		icon = "i"
+	case "success":
+		icon = "+"
+	case "warning":
+		icon = "!"
+	case "error", "danger":
+		icon = "x"
+	}
+	var lines []string
+	if title := e.String("title"); title != "" {
+		lines = append(lines, truncVis(r.styled("|", code)+" "+r.styled(icon+" "+title, "1"), width))
+	}
+	for _, bl := range r.renderAny(e.Get("body"), width-2) {
+		lines = append(lines, truncVis(r.styled("|", code)+" "+bl, width))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, r.styled("|", code))
+	}
+	return lines
+}
+
+func (r *Renderer) tagLine(e *Element, width int) string {
+	label := e.String("label")
+	if label == "" {
+		label = "Tag"
+	}
+	variant := e.String("variant")
+	code := "38;5;244"
+	switch variant {
+	case "danger":
+		code = "38;5;203"
+	case "success":
+		code = "38;5;84"
+	case "warning":
+		code = "38;5;214"
+	case "info":
+		code = "38;5;81"
+	case "primary":
+		code = "1;7"
+	}
+	return truncVis(r.styled("[ "+label+" ]", code), width)
+}
+
+func (r *Renderer) modalLines(e *Element, width int) []string {
+	if !truthy(r.resolve(e.Get("open"))) {
+		return nil
+	}
+	titleV := &Element{Type: "TextContent", Props: NewObject()}
+	titleV.Props.Set("text", e.String("title"))
+	titleV.Props.Set("size", "large-heavy")
+	kids := []*Element{titleV}
+	kids = append(kids, e.Elements("children")...)
+	card := &Element{Type: "Card", Props: NewObject()}
+	card.Props.Set("children", anyElements(kids))
+	card.Props.Set("variant", "elevated")
+	card.Props.Set("direction", "column")
+	card.Props.Set("gap", float64(1))
+	return r.renderElement(card, width)
+}
+
+func anyElements(elems []*Element) []any {
+	out := make([]any, len(elems))
+	for i, e := range elems {
+		out[i] = e
+	}
+	return out
+}
+
+func (r *Renderer) sliderLines(e *Element, width int) []string {
+	label := e.String("label")
+	value := numProp(e, "value", 0)
+	min := numProp(e, "min", 0)
+	max := numProp(e, "max", 100)
+	if max <= min {
+		max = min + 1
+	}
+	pct := (value - min) / (max - min)
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 1 {
+		pct = 1
+	}
+	prefix := ""
+	if label != "" {
+		prefix = label + " "
+	}
+	suffix := " " + strconv.Itoa(int(math.Round(pct*100))) + "%"
+	trackW := width - visLen(prefix) - visLen(suffix)
+	if trackW < 10 {
+		trackW = 10
+	}
+	filled := int(math.Round(pct * float64(trackW-1)))
+	var b strings.Builder
+	for i := 0; i < trackW; i++ {
+		switch {
+		case i < filled:
+			b.WriteRune('━')
+		case i == filled:
+			b.WriteRune('O')
+		default:
+			b.WriteRune('─')
+		}
+	}
+	return []string{truncVis(prefix+b.String()+suffix, width)}
+}
+
+func selectedSet(r *Renderer, e *Element) map[string]bool {
+	out := map[string]bool{}
+	v := r.resolve(e.Get("value"))
+	for _, item := range anyList(v) {
+		out[r.anyText(item)] = true
+	}
+	return out
+}
+
+func itemChecked(r *Renderer, it any, selected map[string]bool) bool {
+	if el, ok := it.(*Element); ok {
+		if cv, present := el.Props.Get("checked"); present && cv != nil {
+			return truthy(r.resolve(cv))
+		}
+	}
+	return selected[itemValueAny(r, it)]
+}
+
+func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string) string {
+	label := itemLabelAny(r, it)
+	checked := itemChecked(r, it, selected)
+	switch kind {
+	case "radio":
+		if checked {
+			return "(*) " + label
+		}
+		return "( ) " + label
+	case "switch":
+		if checked {
+			return r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
+		}
+		return "- " + label + r.styled(" (off)", "2")
+	default:
+		if checked {
+			return "[x] " + label
+		}
+		return "[ ] " + label
+	}
+}
+
+func (r *Renderer) groupLines(e *Element, width int, kind string) []string {
+	items := anyList(e.Get("items"))
+	sel := selectedSet(r, e)
+	var lines []string
+	for _, it := range items {
+		lines = append(lines, truncVis(r.groupItemLine(it, sel, kind), width))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, r.styled("(no options)", "2"))
+	}
+	return lines
+}
+
+func (r *Renderer) imageLines(e *Element, width int) []string {
+	src := e.String("src")
+	alt := e.String("alt")
+	if alt == "" {
+		alt = "image"
+	}
+	line := alt
+	if src != "" {
+		line += " - " + src
+	}
+	return []string{r.styled(truncVis(line, width), "90")}
+}
+
+func (r *Renderer) codeBlockLines(e *Element, width int) []string {
+	code := e.String("code")
+	if code == "" {
+		code = r.anyText(e.Get("code"))
+	}
+	var lines []string
+	for _, cl := range strings.Split(code, "\n") {
+		lines = append(lines, truncVis(r.styled("|", "38;5;81")+" "+cl, width))
+	}
+	return lines
+}
+
+func (r *Renderer) listLines(e *Element, width int, numbered bool) []string {
+	items := anyList(e.Get("items"))
+	var lines []string
+	for i, it := range items {
+		marker := "- "
+		if numbered {
+			marker = fmt.Sprintf("%d. ", i+1)
+		}
+		bl := r.renderAny(it, width-visLen(marker))
+		if len(bl) == 0 {
+			lines = append(lines, truncVis(marker, width))
+			continue
+		}
+		for j, cl := range bl {
+			prefix := marker
+			if j > 0 {
+				prefix = strings.Repeat(" ", visLen(marker))
+			}
+			lines = append(lines, truncVis(prefix+cl, width))
+		}
+	}
+	return lines
+}
+
+func (r *Renderer) listItemLines(e *Element, width int) []string {
+	if txt := e.String("text"); txt != "" {
+		return wrapText("- "+txt, width)
+	}
+	bl := r.renderAny(e.Get("text"), width)
+	if len(bl) == 0 {
+		bl = r.renderAny(e.Get("children"), width)
+	}
+	var lines []string
+	for j, cl := range bl {
+		prefix := "- "
+		if j > 0 {
+			prefix = "  "
+		}
+		lines = append(lines, truncVis(prefix+cl, width))
+	}
+	return lines
+}
+
+func (r *Renderer) skeletonLines(e *Element, width int) []string {
+	n := int(numProp(e, "lines", 3))
+	if n < 1 {
+		n = 1
+	}
+	if n > 10 {
+		n = 10
+	}
+	fracs := []float64{1, 0.7, 0.45, 0.85, 0.6}
+	lines := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		w := int(float64(width) * fracs[i%len(fracs)])
+		lines = append(lines, r.styled(strings.Repeat("▒", w), "90"))
+	}
+	return lines
+}
+
+func (r *Renderer) iconTextLines(e *Element, width int) []string {
+	if title := e.String("title"); title != "" {
+		text := title
+		if sub := e.String("subtitle"); sub != "" {
+			text += " - " + sub
+		}
+		return wrapText(text, width)
+	}
+	parts := []string{}
+	for _, name := range []string{"icon", "tone"} {
+		if s := e.String(name); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return wrapText(strings.Join(parts, " "), width)
+}
+
+func (r *Renderer) genericLines(e *Element, width int) []string {
+	head := "<" + e.Type + ">"
+	if e.Unknown {
+		head += " (unknown)"
+	}
+	lines := []string{r.styled(truncVis(head, width), "1")}
+	if e.Props != nil {
+		for k, v := range e.Props.All() {
+			child := r.renderAny(v, width-2)
+			first := ""
+			if len(child) > 0 {
+				first = child[0]
+				child = child[1:]
+			}
+			lines = append(lines, truncVis("  "+k+": "+first, width))
+			for _, cl := range child {
+				lines = append(lines, truncVis("    "+cl, width))
+			}
+		}
+	}
+	return lines
+}
+
+// --- table ---
+
+func (r *Renderer) tableLines(e *Element, width int) []string {
+	cols := e.Elements("columns")
+	if len(cols) == 0 {
+		return []string{r.styled("(empty table)", "2")}
+	}
+	type colDef struct {
+		label string
+		cells []string
+		typ   string
+	}
+	defs := make([]colDef, 0, len(cols))
+	nrows := 0
+	for _, c := range cols {
+		cd := colDef{label: c.String("label"), typ: c.String("type")}
+		for _, cell := range anyList(c.Get("data")) {
+			cd.cells = append(cd.cells, r.cellText(cell))
+		}
+		if len(cd.cells) > nrows {
+			nrows = len(cd.cells)
+		}
+		defs = append(defs, cd)
+	}
+	n := len(defs)
+	widths := make([]int, n)
+	for i, cd := range defs {
+		w := visLen(cd.label)
+		for _, c := range cd.cells {
+			if visLen(c) > w {
+				w = visLen(c)
+			}
+		}
+		if w < 3 {
+			w = 3
+		}
+		widths[i] = w
+	}
+	for {
+		total := 0
+		for _, w := range widths {
+			total += w
+		}
+		total += 3 * (n - 1)
+		if total <= width {
+			break
+		}
+		maxI, maxW := -1, 0
+		for i, w := range widths {
+			if w > maxW {
+				maxI, maxW = i, w
+			}
+		}
+		if maxI < 0 || widths[maxI] <= 6 {
+			break
+		}
+		widths[maxI]--
+	}
+	formatRow := func(cells []string, header bool) string {
+		parts := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			cell := ""
+			if i < len(cells) {
+				cell = cells[i]
+			}
+			cell = truncVis(cell, widths[i])
+			if !header && strings.Contains(defs[i].typ, "number") {
+				parts = append(parts, padLeftVis(cell, widths[i]))
+			} else {
+				parts = append(parts, padVis(cell, widths[i]))
+			}
+		}
+		return strings.Join(parts, " | ")
+	}
+	header := make([]string, 0, n)
+	for _, cd := range defs {
+		header = append(header, cd.label)
+	}
+	lines := []string{r.styled(formatRow(header, true), "1")}
+	seps := make([]string, 0, n)
+	for _, w := range widths {
+		seps = append(seps, strings.Repeat("─", w))
+	}
+	lines = append(lines, r.styled(strings.Join(seps, "─┼─"), "90"))
+	for ri := 0; ri < nrows; ri++ {
+		row := make([]string, 0, n)
+		for _, cd := range defs {
+			cell := ""
+			if ri < len(cd.cells) {
+				cell = cd.cells[ri]
+			}
+			row = append(row, cell)
+		}
+		lines = append(lines, formatRow(row, false))
+	}
+	return lines
+}
+
+// --- width measurement (ANSI-aware) ---
+
+// visLen counts visible runes, ignoring ANSI escape sequences.
+// It scans bytes and counts only UTF-8 leading bytes, avoiding rune
+// decoding on the render hot path. CSI sequences (ESC [ ... final) are
+// consumed whole: parameter bytes (digits, ';') are not visible, and
+// '[' itself is an intermediate byte, not the final byte.
+func visLen(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == 0x1b {
+			if i+1 < len(s) && s[i+1] == '[' {
+				i += 2
+				for i < len(s) && !(s[i] >= 0x40 && s[i] <= 0x7e) {
+					i++
+				}
+			}
+			continue
+		}
+		if c&0xc0 != 0x80 {
+			n++
+		}
+	}
+	return n
+}
+
+func padVis(s string, width int) string {
+	if d := width - visLen(s); d > 0 {
+		return s + strings.Repeat(" ", d)
+	}
+	return s
+}
+
+func padLeftVis(s string, width int) string {
+	if d := width - visLen(s); d > 0 {
+		return strings.Repeat(" ", d) + s
+	}
+	return s
+}
+
+func fitVis(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if n := visLen(s); n <= width {
+		return s + strings.Repeat(" ", width-n)
+	}
+	return truncVis(s, width)
+}
+
+func truncVis(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if visLen(s) <= width {
+		return s
+	}
+	var b strings.Builder
+	vis := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
+				j++
+			}
+			if j < len(s) {
+				j++
+			}
+			b.WriteString(s[i:j])
+			i = j
+			continue
+		}
+		size := 1
+		switch {
+		case c >= 0xf0:
+			size = 4
+		case c >= 0xe0:
+			size = 3
+		case c >= 0xc0:
+			size = 2
+		}
+		if i+size > len(s) {
+			size = len(s) - i
+		}
+		if vis >= width-1 {
+			break
+		}
+		b.WriteString(s[i : i+size])
+		i += size
+		vis++
+	}
+	b.WriteString("...")
+	return b.String()
+}
+
+func wrapText(text string, width int) []string {
+	if width < 1 {
+		width = 1
+	}
+	var out []string
+	for _, para := range strings.Split(text, "\n") {
+		words := strings.Fields(para)
+		if len(words) == 0 {
+			out = append(out, "")
+			continue
+		}
+		line := ""
+		lineRunes := 0
+		for _, w := range words {
+			wr := []rune(w)
+			for len(wr) > width {
+				if line != "" {
+					out = append(out, line)
+					line = ""
+					lineRunes = 0
+				}
+				out = append(out, string(wr[:width]))
+				wr = wr[width:]
+			}
+			if line == "" {
+				line = string(wr)
+				lineRunes = len(wr)
+			} else if lineRunes+1+len(wr) <= width {
+				line += " " + string(wr)
+				lineRunes += 1 + len(wr)
+			} else {
+				out = append(out, line)
+				line = string(wr)
+				lineRunes = len(wr)
+			}
+		}
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
