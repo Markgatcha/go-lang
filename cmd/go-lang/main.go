@@ -14,6 +14,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -21,9 +22,26 @@ import (
 	oui "github.com/Markgatcha/go-lang"
 )
 
+// drawFrame paints lines from the home position, overwriting
+// each line and clearing below the last. It deliberately avoids
+// the full-screen clear (ESC[2J) the old code used per chunk:
+// that strobed badly in terminal recordings (visible flicker
+// when captured on video), while overwrite-in-place is steady.
+func drawFrame(w io.Writer, lines []string) {
+	var b strings.Builder
+	b.WriteString("\033[H")
+	for i, l := range lines {
+		b.WriteString("\033[2K" + l)
+		if i < len(lines)-1 {
+			b.WriteString("\r\n")
+		}
+	}
+	b.WriteString("\033[J")
+	fmt.Fprint(w, b.String())
+}
+
 func draw(result *oui.Result, r *oui.Renderer) {
-	fmt.Print("\033[H\033[2J")
-	fmt.Println(r.Render(result))
+	drawFrame(os.Stdout, strings.Split(r.Render(result), "\n"))
 }
 
 func summary(result *oui.Result, bytes int) int {
@@ -242,9 +260,8 @@ func main() {
 		}
 		for i, info := range focusables {
 			renderer.FocusIndex = i
-			fmt.Print("\033[H\033[2J")
-			fmt.Println(renderer.Render(result))
-			fmt.Printf("\n> tour %d/%d: %s %s\n", i+1, len(focusables), info.Type, info.Label)
+			tourLines := append(strings.Split(renderer.Render(result), "\n"), "", fmt.Sprintf("> tour %d/%d: %s %s", i+1, len(focusables), info.Type, info.Label))
+			drawFrame(os.Stdout, tourLines)
 			time.Sleep(900 * time.Millisecond)
 		}
 		renderer.FocusIndex = -1
