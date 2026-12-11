@@ -23,10 +23,19 @@ func TestRenderExtraComponents(t *testing.T) {
 		}
 	}
 	out = render("root = LineChart([\"Mon\", \"Tue\", \"Wed\"], [10, 30, 20], \"line\", \"Day\", \"Count\", 6)\n")
-	for _, want := range []string{"*", "30", "Mon"} {
+	for _, want := range []string{"30", "Mon"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("linechart missing %q:\n%s", want, out)
 		}
+	}
+	hasBraille := false
+	for _, r := range out {
+		if r >= 0x2800 && r <= 0x28ff {
+			hasBraille = true
+		}
+	}
+	if !hasBraille {
+		t.Errorf("linechart missing braille:\n%s", out)
 	}
 	out = render("root = Slider(\"Volume\", 42, 0, 100)\n")
 	if !strings.Contains(out, "Volume") || !strings.Contains(out, "42%") || !strings.Contains(out, "O") {

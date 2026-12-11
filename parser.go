@@ -105,8 +105,11 @@ type Parser struct {
 	// count is how many statements were read, repeated names included.
 	count int
 
-	finished bool
-	result   *Result
+	finished    bool
+	result      *Result
+	onChange    func(*Result)
+	lastOutline string
+	notifying   bool
 }
 
 // Option configures a Parser.
@@ -169,7 +172,9 @@ func (p *Parser) Feed(chunk string) *Result {
 		return p.result
 	}
 	p.raw = append(p.raw, chunk...)
-	return p.evaluate(false)
+	result := p.evaluate(false)
+	p.notifyChange(result)
+	return result
 }
 
 // Finish ends the response: the text received so far is all of it. The
@@ -178,6 +183,7 @@ func (p *Parser) Finish() *Result {
 	if !p.finished {
 		p.finished = true
 		p.result = p.evaluate(true)
+		p.notifyChange(p.result)
 	}
 	return p.result
 }
@@ -256,10 +262,13 @@ func (p *Parser) read(final bool) (*program, string, bool) {
 	for _, sp := range spans {
 		for _, s := range parseStatements(slice(stable, tail, sp.start, sp.end)) {
 			p.count++
+			prog.count++
 			prog.add(s, false)
 		}
 	}
 	p.done = pend
+	p.order = prog.order
+	incomplete := sc.quote != 0 || sc.depth > 0 || sc.ternary > 0
 	if p.fenced {
 		p.prefix = strings.Clone(stable[:pend])
 	}
@@ -274,7 +283,7 @@ func (p *Parser) read(final bool) (*program, string, bool) {
 		if p.count == 0 {
 			return nil, "", true
 		}
-		return prog, "", false
+		return prog, "", incomplete
 	}
 	closed, incomplete := autoClose(pendingText)
 	pending := parseStatements(closed)

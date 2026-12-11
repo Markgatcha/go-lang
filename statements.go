@@ -142,6 +142,7 @@ func (s *scanner) scan(src string, base int, final bool, spans []span) ([]span, 
 	start, depth, ternary := s.start, s.depth, s.ternary
 	quote, esc := s.quote, s.esc
 	n := len(src)
+loop:
 	for i := 0; i < n; i++ {
 		c := src[i]
 		if esc {
@@ -182,6 +183,9 @@ func (s *scanner) scan(src string, base int, final bool, spans []span) ([]span, 
 			j := i + 1
 			for j < n && isSpaceByte(src[j]) {
 				j++
+			}
+			if j >= n && !final {
+				break loop // next line unseen: the statement may continue there
 			}
 			if j < n && src[j] == '?' {
 				continue // the ternary's branches start on the next line

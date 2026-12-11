@@ -24,7 +24,12 @@ func (e *evaluator) component(n *node, valPos bool) any {
 	dropped := false
 	for i := 0; i < count; i++ {
 		p := &def.Props[i]
-		next := e.validate(e.eval(n.kids[i], true), p.Schema, n.name, "/"+p.Name)
+		var next any
+		if p.Bindable && n.kids[i].kind == nState {
+			next = &Binding{Name: n.kids[i].name}
+		} else {
+			next = e.validate(e.eval(n.kids[i], true), p.Schema, n.name, "/"+p.Name)
+		}
 		if next == invalid {
 			if next = resolveInvalid(p.Required, p.Default, p.HasDefault); next == invalid {
 				dropped = true

@@ -171,61 +171,57 @@ func (r *Renderer) lineChartLines(e *Element, width int) []string {
 	if points == 0 {
 		return []string{r.styled("(empty chart)", "2")}
 	}
-	rows := 6
-	if hv := anyNum(e.Get("height"), 6); hv != 6 {
-		rows = int(hv)
+	dotRows := int(anyNum(e.Get("height"), 12))
+	if dotRows < 4 {
+		dotRows = 4
 	}
-	if rows < 3 {
-		rows = 3
+	if dotRows > 40 {
+		dotRows = 40
 	}
-	if rows > 10 {
-		rows = 10
-	}
-	minV := math.Inf(1)
-	maxV := math.Inf(-1)
-	for _, s := range series {
-		for _, val := range s.vals {
-			if val < minV {
-				minV = val
-			}
-			if val > maxV {
-				maxV = val
-			}
-		}
-	}
-	if maxV == minV {
-		maxV++
-		minV--
-	}
-	maxLabel := strconv.FormatFloat(maxV, 'f', -1, 64)
-	minLabel := strconv.FormatFloat(minV, 'f', -1, 64)
-	axisW := len(maxLabel)
-	if len(minLabel) > axisW {
-		axisW = len(minLabel)
-	}
-	plotW := width - axisW - 2
-	if plotW < 10 {
-		plotW = 10
-	}
-	grid := make([][]rune, rows)
-	for i := range grid {
-		grid[i] = make([]rune, plotW)
-		for j := range grid[i] {
-			grid[i][j] = ' '
-		}
-	}
-	markers := []rune{'*', '+', 'o', 'x', '#', '@'}
+	cellRows := (dotRows + 3) / 4
+	var lines []string
 	for si, s := range series {
-		n := len(s.vals)
-		if n == 0 {
+		if s.name != "" {
+			lines = append(lines, r.styled(truncVis(s.name, width), "2"))
+		}
+		if len(s.vals) == 0 {
 			continue
 		}
-		for x := 0; x < plotW; x++ {
+		minV, maxV := s.vals[0], s.vals[0]
+		for _, v := range s.vals {
+			if v < minV {
+				minV = v
+			}
+			if v > maxV {
+				maxV = v
+			}
+		}
+		if maxV == minV {
+			maxV++
+			minV--
+		}
+		maxLabel := strconv.FormatFloat(maxV, 'f', -1, 64)
+		minLabel := strconv.FormatFloat(minV, 'f', -1, 64)
+		axisW := len(maxLabel)
+		if len(minLabel) > axisW {
+			axisW = len(minLabel)
+		}
+		plotCells := width - axisW - 2
+		if plotCells < 10 {
+			plotCells = 10
+		}
+		dotCols := plotCells * 2
+		grid := make([][]bool, dotRows)
+		for i := range grid {
+			grid[i] = make([]bool, dotCols)
+		}
+		n := len(s.vals)
+		for dx := 0; dx < dotCols; dx++ {
 			var val float64
 			if n == 1 {
 				val = s.vals[0]
 			} else {
-				pos := float64(x) / float64(plotW-1) * float64(n-1)
+				pos := float64(dx) / float64(dotCols-1) * float64(n-1)
 				i := int(pos)
 				frac := pos - float64(i)
 				if i >= n-1 {
@@ -234,52 +230,66 @@ func (r *Renderer) lineChartLines(e *Element, width int) []string {
 					val = s.vals[i] + (s.vals[i+1]-s.vals[i])*frac
 				}
 			}
-			row := rows - 1 - int(math.Round((val-minV)/(maxV-minV)*float64(rows-1)))
-			if row < 0 {
-				row = 0
+			dy := dotRows - 1 - int(math.Round((val-minV)/(maxV-minV)*float64(dotRows-1)))
+			if dy < 0 {
+				dy = 0
 			}
-			if row >= rows {
-				row = rows - 1
+			if dy >= dotRows {
+				dy = dotRows - 1
 			}
-			grid[row][x] = markers[si%len(markers)]
+			grid[dy][dx] = true
+			_ = si
 		}
-	}
-	var lines []string
-	for ri := 0; ri < rows; ri++ {
-		lab := ""
-		if ri == 0 {
-			lab = maxLabel
-		} else if ri == rows-1 {
-			lab = minLabel
-		}
-		lines = append(lines, truncVis(padLeftVis(lab, axisW)+" ┤"+string(grid[ri]), width))
-	}
-	if len(labels) > 0 {
-		cells := make([]rune, plotW)
-		for j := range cells {
-			cells[j] = ' '
-		}
-		for i, lab := range labels {
-			x := 0
-			if len(labels) > 1 {
-				x = i * (plotW - 1) / (len(labels) - 1)
+		for cr := 0; cr < cellRows; cr++ {
+			var row strings.Builder
+			for cx := 0; cx < plotCells; cx++ {
+				row.WriteRune(brailleCell(grid, cr, cx))
 			}
-			for k, ch := range []rune(lab) {
-				if x+k < plotW {
-					cells[x+k] = ch
+			lab := ""
+			if cr == 0 {
+				lab = maxLabel
+			} else if cr == cellRows-1 {
+				lab = minLabel
+			}
+			lines = append(lines, truncVis(padLeftVis(lab, axisW)+" ┤"+row.String(), width))
+		}
+		if len(labels) > 0 {
+			cells := make([]rune, plotCells)
+			for j := range cells {
+				cells[j] = ' '
+			}
+			for i, lab := range labels {
+				x := 0
+				if len(labels) > 1 {
+					x = i * (plotCells - 1) / (len(labels) - 1)
+				}
+				for k, ch := range []rune(lab) {
+					if x+k < plotCells {
+						cells[x+k] = ch
+					}
 				}
 			}
+			lines = append(lines, truncVis(strings.Repeat(" ", axisW+2)+r.styled(string(cells), "2"), width))
 		}
-		lines = append(lines, truncVis(strings.Repeat(" ", axisW+2)+r.styled(string(cells), "2"), width))
-	}
-	var legends []string
-	for si, s := range series {
-		if s.name != "" {
-			legends = append(legends, string(markers[si%len(markers)])+" "+s.name)
-		}
-	}
-	if len(legends) > 0 {
-		lines = append(lines, truncVis(strings.Join(legends, "  "), width))
 	}
 	return lines
+}
+
+// brailleCell packs a 2x4 dot block (cell row cr, column cx) into one
+// Unicode braille pattern rune (U+2800 block).
+func brailleCell(grid [][]bool, cr, cx int) rune {
+	bits := [4][2]int{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
+	mask := 0
+	for dy := 0; dy < 4; dy++ {
+		row := cr*4 + dy
+		if row >= len(grid) {
+			break
+		}
+		for dx := 0; dx < 2; dx++ {
+			if grid[row][cx*2+dx] {
+				mask |= bits[dy][dx]
+			}
+		}
+	}
+	return rune(0x2800 + mask)
 }

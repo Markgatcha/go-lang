@@ -322,7 +322,8 @@ func readDoubleQuoted(src string, i int) (string, int) {
 		}
 		j++
 		if j >= n {
-			break // ends mid-escape
+			b.WriteByte('\\') // truncated escape at EOF keeps the backslash
+			break
 		}
 		e := src[j]
 		j++

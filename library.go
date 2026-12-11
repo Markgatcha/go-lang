@@ -247,7 +247,11 @@ func (c *compiler) props(def any, markRequired bool) []Prop {
 func (c *compiler) signature(name string, def any) *Signature {
 	sig := &Signature{Name: name}
 	if d, ok := def.(*oMap); ok {
-		sig.Params = c.props(d, true)
+		src := d
+		if pm, ok := d.get("params").(*oMap); ok {
+			src = pm
+		}
+		sig.Params = c.props(src, true)
 		sig.Returns = c.schema(d.get("returns"))
 		sig.Description = d.str("description")
 	}

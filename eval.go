@@ -66,6 +66,8 @@ type evalConfig struct {
 	state map[string]any
 	// functions are the library's functions, by name.
 	functions map[string]Function
+	tools     map[string]ToolFunc
+	toolCache map[string]any
 }
 
 // program is a parsed response: its completed statements by name in the
@@ -157,14 +159,17 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 	})
 	e.defaults = nil
 	for _, name := range declared.keys {
-		v := declared.get(name)
-		res.State = append(res.State, StateVar{Name: name, Value: v})
-		if !cfg.live {
-			e.state[name] = v
-		}
+		e.state[name] = declared.get(name)
 	}
 	for name, v := range cfg.state {
 		e.state[name] = v
+	}
+	for _, name := range declared.keys {
+		v := declared.get(name)
+		if cur, ok := e.state[name]; ok {
+			v = cur
+		}
+		res.State = append(res.State, StateVar{Name: name, Value: v})
 	}
 
 	// Queries and mutations: their arguments are evaluated here so the
@@ -215,8 +220,30 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 		} else if fallback {
 			e.report(issue{code: errNoRoot, component: lib.Root, reason: "fallback"})
 		}
+		staticReach := map[string]bool{entryID: true}
+		var walkRefs func(n *node)
+		walkRefs = func(n *node) {
+			if n == nil {
+				return
+			}
+			if n.kind == nRef {
+				if !staticReach[n.name] {
+					staticReach[n.name] = true
+					if st := prog.get(n.name); st != nil {
+						walkRefs(st.expr)
+					}
+				}
+				return
+			}
+			for _, k := range n.kids {
+				walkRefs(k)
+			}
+		}
+		if st := prog.get(entryID); st != nil {
+			walkRefs(st.expr)
+		}
 		for _, name := range prog.order {
-			if st := prog.stmts[name]; st.kind == stmtValue && !e.reached[name] {
+			if st := prog.stmts[name]; st.kind == stmtValue && !staticReach[name] {
 				res.Orphans = append(res.Orphans, name)
 			}
 		}
@@ -421,6 +448,35 @@ func (e *evaluator) ref(name string) any {
 // queryResult is a query's value before the host has run its tool: the
 // declared defaults, or null.
 func (e *evaluator) queryResult(st *statement) any {
+	if len(st.expr.kids) > 0 && e.cfg.tools != nil {
+		toolName := jsString(e.eval(st.expr.kids[0], false))
+		if fn, ok := e.cfg.tools[toolName]; ok && fn != nil {
+			var argObj *Object
+			if len(st.expr.kids) > 1 {
+				if o, ok := e.eval(st.expr.kids[1], false).(*Object); ok {
+					argObj = o
+				}
+			}
+			if argObj == nil {
+				argObj = NewObject()
+			}
+			key := toolName + "\x00" + jsonText(plainDeep(argObj))
+			if e.cfg.toolCache != nil {
+				if v, ok := e.cfg.toolCache[key]; ok {
+					return v
+				}
+			}
+			result, err := callTool(fn, toolName, argObj)
+			if err == nil {
+				if e.cfg.toolCache == nil {
+					e.cfg.toolCache = map[string]any{}
+				}
+				e.cfg.toolCache[key] = result
+				return result
+			}
+			e.report(issue{code: errRuntime, component: toolName})
+		}
+	}
 	if len(st.expr.kids) > 2 {
 		return e.eval(st.expr.kids[2], false)
 	}
@@ -638,7 +694,7 @@ func member(obj any, field string) any {
 		}
 		out := make([]any, len(o))
 		for i, item := range o {
-			out[i] = member(item, field)
+			out[i] = memberValue(item, field)
 		}
 		return out
 	case *Object:
@@ -651,6 +707,52 @@ func member(obj any, field string) any {
 		}
 	}
 	return dynNull
+}
+
+// memberValue applies a field to one element of a pluck: a numeric field
+// on an array element indexes it, anything else defers to member (which
+// plucks again for nested arrays of objects).
+func memberValue(obj any, field string) any {
+	switch o := plain(obj).(type) {
+	case []any:
+		if field == "length" {
+			return float64(len(o))
+		}
+		if v, ok := arrayIndex(o, field); ok {
+			return v
+		}
+		return member(o, field)
+	case *Object:
+		if v, ok := o.Get(field); ok {
+			return v
+		}
+	case string:
+		if field == "length" {
+			return float64(jsLength(o))
+		}
+	}
+	return dynNull
+}
+
+func arrayIndex(obj []any, field string) (any, bool) {
+	if field == "" || (len(field) > 1 && field[0] == '0') {
+		return nil, false
+	}
+	n := 0
+	for i := 0; i < len(field); i++ {
+		c := field[i]
+		if c < '0' || c > '9' {
+			return nil, false
+		}
+		n = n*10 + int(c-'0')
+		if n > 1<<30 {
+			return nil, false
+		}
+	}
+	if n >= len(obj) {
+		return nil, false
+	}
+	return obj[n], true
 }
 
 // indexOf evaluates a[b].

@@ -166,7 +166,9 @@ func (p *Parser) SetState(name string, value any) *Result {
 		p.cfg.state = map[string]any{}
 	}
 	p.cfg.state[name] = value
-	return p.evaluate(false)
+	result := p.evaluate(false)
+	p.notifyChange(result)
+	return result
 }
 
 // MergeStatements merges a patch program into a previous program by
@@ -184,11 +186,17 @@ func MergeStatements(previous, latest string) string {
 		merged[name] = st
 	}
 	for _, name := range patch.order {
+		st := patch.stmts[name]
+		if st != nil && st.expr != nil && st.expr.kind == nNull {
+			delete(merged, name)
+			continue
+		}
 		if _, ok := merged[name]; !ok {
 			order = append(order, name)
 		}
-		merged[name] = patch.stmts[name]
+		merged[name] = st
 	}
+	order = gcStatements(merged, order)
 	var b strings.Builder
 	for _, name := range order {
 		b.WriteString(name)
@@ -380,23 +388,309 @@ func SupportedComponents() []string {
 // supported subset of OpenUI Lang, generated from the terminal library
 // (mirroring prompt generation from a LibrarySpec in lang-core).
 func SystemPrompt() string {
-	var b strings.Builder
-	b.WriteString("Respond with an OpenUI Lang program only, no prose.\n")
-	b.WriteString("Rules:\n")
-	b.WriteString("- One statement per line: name = Expression. Start with root = Stack([...]) (or Card([...])).\n")
-	b.WriteString("- Forward references are allowed; arguments are positional.\n")
-	b.WriteString("- Use $variables for reactive state (for example $days = \"7\"), @Filter/@Sort/@Count builtins for data, and Query(\"name\", args, fallback) for data sources.\n")
-	b.WriteString("- Unknown components render generically; prefer supported ones.\n")
-	b.WriteString("Supported components by group:\n")
-	for _, g := range defaultTerminalLib.Groups {
-		b.WriteString("- " + g.Name + ": " + strings.Join(g.Components, ", ") + "\n")
-	}
-	b.WriteString("Key signatures: Stack(children, direction?, gap?) | Card(children, variant?, direction?, gap?) | Table([Col(label, data, type?)]) | BarChart(labels, series, variant?) | Metric(label, value, trend?) | Input(name, placeholder?, type?, rules?, value?) | Select(name, items, placeholder?, rules?, value?) | TextArea(name, placeholder?, rows?, rules?, value?).\n")
-	b.WriteString("Series items for charts: Series(name, data), plain arrays, or {label, data} objects.\n")
-	return b.String()
+	return GenerateSystemPrompt(defaultTerminalLib, PromptOptions{
+		ToolCalls: true,
+		Bindings:  true,
+		Examples:  []string{systemPromptExample},
+	})
 }
 
 // FeedBytes is Feed for byte-slice chunks (for example network reads).
 func (p *Parser) FeedBytes(chunk []byte) *Result {
 	return p.Feed(string(chunk))
+}
+
+// ToolFunc executes a Query tool by name with its evaluated arguments
+// object. Register tools with WithTools; results are cached per parser
+// by tool name plus arguments JSON. A panicking tool reports a runtime
+// error and the query falls back to its declared defaults.
+type ToolFunc func(name string, args *Object) any
+
+// WithTools registers host tool implementations for Query calls,
+// mirroring lang-core's QueryManager/toolProvider.
+func WithTools(tools map[string]ToolFunc) Option {
+	return func(c *evalConfig) { c.tools = tools }
+}
+
+func callTool(fn ToolFunc, name string, args *Object) (result any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+			result = nil
+		}
+	}()
+	return fn(name, args), nil
+}
+
+// SetOnChange registers the change callback at runtime.
+func (p *Parser) SetOnChange(fn func(*Result)) { p.onChange = fn }
+
+func (p *Parser) notifyChange(result *Result) {
+	if p.onChange == nil || p.notifying || result == nil {
+		return
+	}
+	outline := outlineString(result.Root)
+	if outline == p.lastOutline {
+		return
+	}
+	p.lastOutline = outline
+	p.notifying = true
+	defer func() { p.notifying = false }()
+	p.onChange(result)
+}
+
+func outlineString(e *Element) string {
+	var b strings.Builder
+	writeOutline(&b, e, 0)
+	return b.String()
+}
+
+func writeOutline(b *strings.Builder, e *Element, depth int) {
+	if e == nil || depth > 32 {
+		return
+	}
+	b.WriteString(e.Type)
+	b.WriteByte('#')
+	b.WriteString(e.ID)
+	b.WriteByte('{')
+	if e.Props != nil {
+		for _, k := range e.Props.Keys() {
+			v, _ := e.Props.Get(k)
+			b.WriteString(k)
+			b.WriteByte('=')
+			switch t := v.(type) {
+			case *Element:
+				writeOutline(b, t, depth+1)
+			case []any:
+				for _, item := range t {
+					if el, ok := item.(*Element); ok {
+						writeOutline(b, el, depth+1)
+					} else {
+						b.WriteString(jsString(item))
+						b.WriteByte(',')
+					}
+				}
+			case *Binding:
+				b.WriteString(t.Name)
+			case *Plan:
+				for _, s := range t.Steps {
+					b.WriteString(s.Name)
+					b.WriteByte(',')
+				}
+			default:
+				b.WriteString(jsString(v))
+			}
+			b.WriteByte(';')
+		}
+	}
+	b.WriteByte('}')
+}
+
+// Set resets the parser to a fresh stream containing only text, then
+// feeds it (and finishes when complete is true). It mirrors the
+// streaming parser's set(fullText, complete?) in lang-core.
+func (p *Parser) Set(text string, complete bool) *Result {
+	p.raw = nil
+	p.scanned = 0
+	p.fenced = false
+	p.stripped = nil
+	p.mark = 0
+	p.quote = 0
+	p.prefix = ""
+	p.done = 0
+	p.stmts = map[string]*statement{}
+	p.order = nil
+	p.count = 0
+	p.finished = false
+	p.result = nil
+	p.lastOutline = ""
+	result := p.Feed(text)
+	if complete {
+		result = p.Finish()
+	}
+	return result
+}
+
+// Result returns the current evaluated result without consuming input.
+func (p *Parser) Result() *Result {
+	if p.finished && p.result != nil {
+		return p.result
+	}
+	return p.evaluate(false)
+}
+
+// Close ends the stream (the analogue of runtime unmount): the final
+// result is returned and later Feed calls return it unchanged.
+func (p *Parser) Close() *Result {
+	return p.Finish()
+}
+
+// BuildMessage serializes a stored message in the OpenUI 1.0 message
+// protocol (the analogue of lang-core's buildMessage).
+func BuildMessage(program string, formState map[string]string, finished bool) string {
+	var b strings.Builder
+	b.WriteString("]]>openui:content\n")
+	b.WriteString(program)
+	if program != "" && !strings.HasSuffix(program, "\n") {
+		b.WriteString("\n")
+	}
+	if len(formState) > 0 {
+		state := NewObject()
+		for _, k := range sortedKeysOf(formState) {
+			state.Set(k, formState[k])
+		}
+		ctx := NewObject()
+		ctx.Set("formState", state)
+		b.WriteString("]]>openui:context ")
+		writeJSON(&b, ctx)
+		b.WriteString("\n")
+	}
+	if finished {
+		b.WriteString("]]>openui:end\n")
+	}
+	return b.String()
+}
+
+func sortedKeysOf(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// String serializes the message back to stored-message text.
+func (m Message) String() string {
+	return BuildMessage(m.Program, m.FormState, m.Finished)
+}
+
+// JSON renders the result as canonical JSON for inspect/devtools hosts:
+// root summary, errors, unresolved/orphans, incomplete, state, queries.
+func (r *Result) JSON() ([]byte, error) {
+	if r == nil {
+		return []byte("null"), nil
+	}
+	errs := make([]any, 0, len(r.Errors))
+	for _, e := range r.Errors {
+		errs = append(errs, map[string]any{
+			"code": e.Code, "message": e.Message, "component": e.Component,
+			"path": e.Path, "statementId": e.Statement, "severity": e.Severity,
+			"source": e.Source, "hint": e.Hint,
+		})
+	}
+	queries := make([]any, 0, len(r.Queries))
+	for _, q := range r.Queries {
+		queries = append(queries, map[string]any{"id": q.ID, "tool": q.Tool, "mutation": q.Mutation})
+	}
+	out := map[string]any{
+		"root":       elementSummary(r.Root),
+		"errors":     errs,
+		"unresolved": r.Unresolved,
+		"orphans":    r.Orphans,
+		"incomplete": r.Incomplete,
+		"statements": r.Statements,
+		"state":      plainForJSON(r.StateMap()),
+		"queries":    queries,
+	}
+	return json.Marshal(out)
+}
+
+func elementSummary(e *Element) any {
+	if e == nil {
+		return nil
+	}
+	props := map[string]any{}
+	if e.Props != nil {
+		for _, k := range e.Props.Keys() {
+			v, _ := e.Props.Get(k)
+			if v == nil {
+				continue
+			}
+			props[k] = plainValue(v)
+		}
+	}
+	return map[string]any{"type": e.Type, "props": props}
+}
+
+func plainValue(v any) any {
+	switch t := v.(type) {
+	case nil, string, float64, bool:
+		return t
+	case *Element:
+		return elementSummary(t)
+	case *Binding:
+		return map[string]any{"$binding": t.Name}
+	case *Plan:
+		steps := make([]any, 0, len(t.Steps))
+		for _, s := range t.Steps {
+			args := make([]any, 0, len(s.Args))
+			for _, a := range s.Args {
+				if b, ok := a.(*Binding); ok {
+					args = append(args, b.Name)
+				} else {
+					args = append(args, plainValue(a))
+				}
+			}
+			steps = append(steps, map[string]any{"action": s.Name, "args": args})
+		}
+		return map[string]any{"actions": steps}
+	case *Object:
+		out := map[string]any{}
+		for _, k := range t.Keys() {
+			val, _ := t.Get(k)
+			out[k] = plainValue(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = plainValue(item)
+		}
+		return out
+	default:
+		return plainDeep(v)
+	}
+}
+
+// reachableOrder filters merged statements to those reachable from the
+// entry statement (root, or the first statement whose value is a
+// component call), mirroring editing-case garbage collection: statements
+// a patch stops referencing are dropped from the merged program.
+func gcStatements(merged map[string]*statement, order []string) []string {
+	if _, hasRoot := merged["root"]; !hasRoot {
+		return order
+	}
+	reach := map[string]bool{"root": true}
+	var walk func(n *node)
+	walk = func(n *node) {
+		if n == nil {
+			return
+		}
+		if n.kind == nRef || n.kind == nState {
+			name := n.name
+			if !reach[name] {
+				reach[name] = true
+				if st, ok := merged[name]; ok {
+					walk(st.expr)
+				}
+			}
+			return
+		}
+		for _, k := range n.kids {
+			walk(k)
+		}
+	}
+	walk(merged["root"].expr)
+	out := make([]string, 0, len(order))
+	for _, name := range order {
+		st, ok := merged[name]
+		if !ok {
+			continue
+		}
+		if reach[name] || st.kind == stmtState {
+			out = append(out, name)
+		}
+	}
+	return out
 }

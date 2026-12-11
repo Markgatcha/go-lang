@@ -149,7 +149,13 @@ func (p *exprParser) accept(k tokenKind) {
 
 func (p *exprParser) parse(minPrec int) *node {
 	left := p.prefix()
-	for infixPrec(p.cur().kind) > minPrec {
+	for {
+		for p.cur().kind == tNewline {
+			p.next()
+		}
+		if infixPrec(p.cur().kind) <= minPrec {
+			break
+		}
 		left = p.infix(left)
 	}
 	return left
@@ -157,6 +163,9 @@ func (p *exprParser) parse(minPrec int) *node {
 
 // prefix parses an operand.
 func (p *exprParser) prefix() *node {
+	for p.cur().kind == tNewline {
+		p.next()
+	}
 	tok := p.cur()
 	switch tok.kind {
 	case tString:
@@ -256,6 +265,9 @@ func (p *exprParser) infix(left *node) *node {
 	case tQuestion:
 		// Right-associative: a ? b : c ? d : e nests on the else side.
 		then := p.parse(0)
+		for p.cur().kind == tNewline {
+			p.next()
+		}
 		p.accept(tColon)
 		els := p.parse(0)
 		return p.mark(&node{kind: nTernary, kids: []*node{left, then, els}})
