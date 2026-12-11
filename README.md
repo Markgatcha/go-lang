@@ -152,7 +152,13 @@ The same evaluated tree renders to the terminal by default, to
 standalone HTML with `-html out.html` (or `-html -` for stdout), and to
 canonical JSON with `-json` for inspect/devtools hosts. `-tour` cycles
 focus through interactive widgets (inputs, selects, buttons, sliders,
-option groups) with a persistent focus highlight.
+option groups) with a persistent focus highlight. `-ui` goes further: a
+full-screen interactive mode (alt-screen, raw terminal input, mouse clicks)
+where you type into bound inputs, cycle selects, and activate buttons - the
+events land in the same `Session` API hosts use (`Click`/`Type`/`Events`).
+`-sse <url>` streams a program from any SSE gateway endpoint into the
+renderer as it arrives, and `-tools` registers the built-in zero-key live
+tools (`github_repos`, `open_meteo`, `xkcd_latest`).
 
 ## How it works
 

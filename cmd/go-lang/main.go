@@ -45,23 +45,24 @@ func summary(result *oui.Result, bytes int) int {
 
 func main() {
 	var (
-		file       = flag.String("file", "", "OpenUI Lang source file")
-		demo       = flag.String("demo", "", "built-in demo: signup (default), dashboard or repos")
-		stdin      = flag.Bool("stdin", false, "stream-render from stdin")
-		once       = flag.Bool("once", false, "render one static frame (no animation)")
-		width      = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
-		noColor    = flag.Bool("no-color", false, "disable ANSI colors")
-		delay      = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
-		inspect    = flag.Bool("inspect", false, "print parse inspection after rendering")
-		listDemos  = flag.Bool("list", false, "list built-in demos and example files")
-		maxLines   = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
-		colorForce = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
-		tour       = flag.Bool("tour", false, "cycle focus through interactive elements (accessibility tour)")
-		htmlPath   = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
-		jsonOut    = flag.Bool("json", false, "print the result as JSON after rendering")
-		liveURL    = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
-		toolsFlag  = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest)")
-		sseURL     = flag.String("sse", "", "stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives")
+		file        = flag.String("file", "", "OpenUI Lang source file")
+		demo        = flag.String("demo", "", "built-in demo: signup (default), dashboard or repos")
+		stdin       = flag.Bool("stdin", false, "stream-render from stdin")
+		once        = flag.Bool("once", false, "render one static frame (no animation)")
+		width       = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
+		noColor     = flag.Bool("no-color", false, "disable ANSI colors")
+		delay       = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
+		inspect     = flag.Bool("inspect", false, "print parse inspection after rendering")
+		listDemos   = flag.Bool("list", false, "list built-in demos and example files")
+		maxLines    = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
+		colorForce  = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
+		tour        = flag.Bool("tour", false, "cycle focus through interactive elements (accessibility tour)")
+		htmlPath    = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
+		jsonOut     = flag.Bool("json", false, "print the result as JSON after rendering")
+		liveURL     = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
+		toolsFlag   = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest)")
+		sseURL      = flag.String("sse", "", "stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives")
+		interactive = flag.Bool("ui", false, "interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks")
 	)
 	flag.Usage = func() {
 		out := flag.CommandLine.Output()
@@ -90,6 +91,14 @@ func main() {
 		parser = oui.NewParser(lib, oui.WithTools(oui.BuiltinTools()))
 	}
 
+	if *interactive && *stdin {
+		fmt.Fprintln(os.Stderr, "go-lang: -ui needs a -demo or -file source, not stdin")
+		os.Exit(2)
+	}
+	if *interactive && *sseURL != "" {
+		fmt.Fprintln(os.Stderr, "go-lang: -ui and -sse cannot be combined")
+		os.Exit(2)
+	}
 	if *liveURL != "" && *stdin {
 		fmt.Fprintln(os.Stderr, "go-lang: -live needs a -demo or -file source, not stdin")
 		os.Exit(2)
@@ -174,6 +183,7 @@ func main() {
 	}
 
 	var parseOpts []oui.Option
+	var sessionTools map[string]oui.ToolFunc
 	if *liveURL != "" || *toolsFlag {
 		tools := map[string]oui.ToolFunc{}
 		if *toolsFlag {
@@ -190,8 +200,19 @@ func main() {
 		}
 		if len(tools) > 0 {
 			parseOpts = append(parseOpts, oui.WithTools(tools))
+			sessionTools = tools
 		}
 		parser = oui.NewParser(lib, parseOpts...)
+	}
+
+	if *interactive {
+		sess := oui.NewSession(lib, string(src), sessionTools)
+		if err := sess.RunInteractive(os.Stdout, os.Stdin, renderer.Width, colorEnabled(*noColor, *colorForce)); err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang:", err)
+			os.Exit(1)
+		}
+		exitWithSummary(sess.Result(), len(src), *inspect, *htmlPath, *jsonOut)
+		return
 	}
 
 	if *once {

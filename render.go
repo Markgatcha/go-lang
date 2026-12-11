@@ -20,6 +20,13 @@ type Renderer struct {
 	focusCount int
 	legacySeen bool
 	state      map[string]any
+
+	// spanMarker, when set, tags each focusable element's first
+	// rendered line with an invisible CSI color sequence encoding
+	// its focusable index (see computeHitMap in interactive.go).
+	// Markers are stripped before display.
+	spanMarker  bool
+	markerCount int
 }
 
 // RendererOption configures a Renderer. See NewRenderer.
@@ -96,6 +103,7 @@ func (r *Renderer) renderLines(result *Result) []string {
 func (r *Renderer) renderRoot(root *Element) []string {
 	r.focusCount = 0
 	r.legacySeen = false
+	r.markerCount = 0
 	if root == nil {
 		return []string{truncVis("(waiting for OpenUI Lang...)", r.Width)}
 	}
@@ -327,6 +335,24 @@ func planNames(p *Plan) string {
 // --- component rendering ---
 
 func (r *Renderer) renderElement(e *Element, width int) []string {
+	lines := r.renderElementBody(e, width)
+	if r.spanMarker && e != nil && isFocusableType(e.Type) && r.markerCount < 256 {
+		marker := spanMarkerFor(r.markerCount)
+		r.markerCount++
+		if len(lines) == 0 {
+			lines = []string{marker}
+		} else {
+			lines[0] = marker + lines[0]
+		}
+	}
+	return lines
+}
+
+func spanMarkerFor(i int) string {
+	return fmt.Sprintf("\x1b[38;5;%dm", i)
+}
+
+func (r *Renderer) renderElementBody(e *Element, width int) []string {
 	if width < 8 {
 		width = 8
 	}
