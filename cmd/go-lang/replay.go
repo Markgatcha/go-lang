@@ -92,7 +92,7 @@ func (r *replay) save(path string, width, delay int) error {
 	}
 	err = r.writeTo(f, width, delay)
 	if err == nil && previous != nil && previous.Mode().IsRegular() {
-		err = f.Chmod(previous.Mode().Perm())
+		err = preserveReplayPermissions(f, previous)
 	}
 	err = errors.Join(err, f.Close())
 	if err == nil {
