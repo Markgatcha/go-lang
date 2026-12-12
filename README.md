@@ -57,7 +57,7 @@ go run ./cmd/go-lang -list
 | --- | --- |
 | [Capacity Lab](examples/capacity.lang) | Press Right to add a worker. Trigger a traffic spike, then match demand and check the hourly budget. |
 | [Central Departures](examples/transit.lang) | Type `Bay`, press Tab, then Down to sort by fare. Clear filters to bring back all six trains. |
-| [On Call](examples/incident.lang) | Scale the service or roll back a release. Watch p95 latency change, verify recovery, and emit an `@ToAssistant` handoff event. |
+| [On Call](examples/incident.lang) | Scale the service or roll back a release. Verify recovery, then choose Prepare summary. Quit to see the local `@ToAssistant` event message. |
 | [Lunar Descent](examples/lander.lang) | Choose Coast or Burn each turn. Land at 4 m/s or slower with only three burns. |
 
 ### Dashboards and component gallery

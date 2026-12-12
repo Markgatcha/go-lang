@@ -297,6 +297,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "go-lang:", err)
 			os.Exit(1)
 		}
+		if *file == "" && strings.EqualFold(*demo, "incident") {
+			for _, event := range sess.Events() {
+				if event.Type == "continue_conversation" {
+					fmt.Fprintln(os.Stderr, "[incident] "+event.Message)
+				}
+			}
+		}
 		exitWithSummary(sess.Result(), len(src), *inspect, *htmlPath, *jsonOut)
 		return
 	}

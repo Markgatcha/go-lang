@@ -67,7 +67,7 @@ var demos = []struct {
 	{"lander", "land a lunar module with three braking burns (-ui)", oui.LanderExample},
 	{"capacity", "balance traffic and worker cost with sliders (-ui)", oui.CapacityExample},
 	{"transit", "search departures and compare train fares (-ui)", oui.TransitExample},
-	{"incident", "restore checkout and send a handoff event (-ui)", oui.IncidentExample},
+	{"incident", "restore checkout and prepare a local handoff (-ui)", oui.IncidentExample},
 }
 
 func demoNames() []string {
