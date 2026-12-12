@@ -9,9 +9,22 @@ import (
 	golang "github.com/Markgatcha/go-lang"
 )
 
+func TestStreamSplitStateName(t *testing.T) {
+	p := golang.NewParser(golang.TerminalLibrary())
+	r := p.Feed("title = \"Next train\"\nroot = TextContent($depart")
+	if _, ok := r.StateMap()["$depart"]; ok {
+		t.Fatal("declared an unfinished state name")
+	}
+	p.Feed("ure_1)")
+	state := p.Finish().StateMap()
+	if _, ok := state["$departure_1"]; !ok || len(state) != 1 {
+		t.Fatalf("unexpected state after split name: %+v", state)
+	}
+}
+
 func TestParseExamplesClean(t *testing.T) {
 	lib := golang.TerminalLibrary()
-	for _, name := range []string{"signup", "dashboard", "repos"} {
+	for _, name := range []string{"signup", "dashboard", "repos", "capacity", "transit", "incident", "lander"} {
 		data, err := os.ReadFile("examples/" + name + ".lang")
 		if err != nil {
 			t.Fatal(err)

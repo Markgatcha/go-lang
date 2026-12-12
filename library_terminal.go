@@ -48,7 +48,7 @@ func TerminalLibrary() *Library {
 	add("Callout", req("variant"), opt("title"), opt("body"))
 	add("Tag", req("label"), opt("icon"), opt("size"), opt("variant"))
 	add("Modal", req("title"), bind("open"), opt("children"))
-	add("Slider", opt("label"), opt("value"), opt("min"), opt("max"))
+	add("Slider", opt("label"), bind("value"), opt("min"), opt("max"))
 	add("CheckBoxGroup", opt("name"), req("items"), opt("value"))
 	add("CheckBoxItem", opt("value"), opt("label"), opt("checked"))
 	add("RadioGroup", opt("name"), req("items"), opt("value"))

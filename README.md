@@ -42,6 +42,26 @@ go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
 
 ### Try it in 30 seconds
 
+Run any of these offline. Press **Tab** to move between controls, **Enter**
+to press a button, and **Esc** to quit.
+
+```bash
+go run ./cmd/go-lang -demo capacity -ui
+go run ./cmd/go-lang -demo transit -ui
+go run ./cmd/go-lang -demo incident -ui
+go run ./cmd/go-lang -demo lander -ui
+go run ./cmd/go-lang -list
+```
+
+| Demo | Try this |
+| --- | --- |
+| [Capacity Lab](examples/capacity.lang) | Press Right to add a worker. Trigger a traffic spike, then match demand and check the hourly budget. |
+| [Central Departures](examples/transit.lang) | Type `Bay`, press Tab, then Down to sort by fare. Clear filters to bring back all six trains. |
+| [On Call](examples/incident.lang) | Scale the service or roll back a release. Verify recovery, then choose Prepare summary. Quit to see the local `@ToAssistant` event message. |
+| [Lunar Descent](examples/lander.lang) | Choose Coast or Burn each turn. Land at 4 m/s or slower with only three burns. |
+
+### Dashboards and component gallery
+
 ```bash
 go run ./cmd/go-lang -demo solar -ui          # switch forecasts with Tab and Enter
 go run ./cmd/go-lang -demo dashboard          # KPIs, tabs, table, charts
@@ -230,8 +250,12 @@ canonical JSON with `-json` for inspect/devtools hosts. `-tour` cycles
 focus through interactive widgets (inputs, selects, buttons, sliders,
 option groups) with a persistent focus highlight. `-ui` goes further: a
 full-screen interactive mode (alt-screen, raw terminal input, mouse clicks)
-where you type into bound inputs, cycle selects, and activate buttons - the
-events land in the same `Session` API hosts use (`Click`/`Type`/`Events`).
+where you type into bound inputs, cycle selects, and activate buttons.
+Left and Right move sliders in 5% steps. Bind a slider to a numeric
+`$variable` to update charts and other controls as you move it.
+Linux, macOS and Windows terminals accept individual keystrokes.
+Page Up, Page Down and the mouse wheel scroll tall views.
+Hosts can read events through the same `Session` API (`Click`/`Type`/`Events`).
 `-sse <url>` streams a program from any SSE gateway endpoint into the
 renderer as it arrives, and `-tools` registers the built-in zero-key live
 tools (`github_repos`, `open_meteo`, `xkcd_latest`).
@@ -290,9 +314,6 @@ See `CONTRIBUTING.md` before sending changes.
 
 ## Roadmap
 
-- Raw-terminal interaction: arrow-key focus, typing into fields, Enter
-  dispatching `@ToAssistant`/`@Set` (the `Actions` API is ready for hosts).
-- Scrolling for content taller than the terminal, and mouse support.
 - More built-in host tools.
 - A Unity C# port of the terminal renderer (same AST; HTML export shipped).
 

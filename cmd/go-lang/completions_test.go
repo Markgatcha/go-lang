@@ -21,7 +21,8 @@ var completionFlags = []string{
 }
 
 var completionDemos = []string{
-	"signup", "dashboard", "repos", "live", "liveboard", "gallery", "solar",
+	"signup", "dashboard", "repos", "live", "liveboard", "gallery", "solar", "showcase", "lander",
+	"capacity", "transit", "incident",
 }
 
 func TestCompletionsScript(t *testing.T) {
@@ -159,7 +160,7 @@ func TestCompletionsScriptShellShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"complete -c go-lang", "-l demo", "-l file", "-l completions", "signup dashboard repos live liveboard gallery solar"} {
+	for _, want := range []string{"complete -c go-lang", "-l demo", "-l file", "-l completions", strings.Join(completionDemos, " ")} {
 		if !strings.Contains(fish, want) {
 			t.Errorf("fish script missing %q", want)
 		}

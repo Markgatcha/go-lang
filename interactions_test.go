@@ -11,6 +11,99 @@ import (
 	golang "github.com/Markgatcha/go-lang"
 )
 
+func TestCapacityControls(t *testing.T) {
+	s := golang.NewSession(nil, string(golang.CapacityExample), nil)
+	r := golang.NewRenderer(54, false)
+	for _, step := range []struct{ key, want string }{
+		{"\x1b[C", "Within budget / 0 rps spare"},
+		{"\t\t\r", "Dropping 600 requests/sec"},
+		{"\t\t\t\r", "Over budget by $15/h"},
+		{"\t\t\t\t\r", "Dropping 100 requests/sec"},
+	} {
+		if err := s.RunInteractive(&strings.Builder{}, strings.NewReader(step.key+"q"), 54, false); err != nil {
+			t.Fatal(err)
+		}
+		if screen := r.Render(s.Result()); !strings.Contains(screen, step.want) {
+			t.Fatalf("want %q in:\n%s", step.want, screen)
+		}
+	}
+}
+
+func TestTransitBoard(t *testing.T) {
+	s := golang.NewSession(nil, string(golang.TransitExample), nil)
+	r := golang.NewRenderer(54, false)
+	s.Type("city", "Bay")
+	s.Type("order", "fare")
+	screen := r.Render(s.Result())
+	if !strings.Contains(screen, "Bay Point") || !strings.Contains(screen, "West Bay") ||
+		strings.Index(screen, "West Bay") > strings.Index(screen, "Bay Point") || strings.Contains(screen, "North Park") {
+		t.Fatalf("unexpected filtered departures:\n%s", screen)
+	}
+	s.Type("city", "South")
+	if !strings.Contains(r.Render(s.Result()), "No trains found") {
+		t.Fatal("missing empty search state")
+	}
+	s.Click("clear")
+	if !strings.Contains(r.Render(s.Result()), "North Park") || s.State()["$sort"] != "time" {
+		t.Fatal("filters were not cleared")
+	}
+}
+
+func TestIncidentHandoff(t *testing.T) {
+	s := golang.NewSession(nil, string(golang.IncidentExample), nil)
+	r := golang.NewRenderer(54, false)
+	for _, step := range []struct{ action, want string }{
+		{"scale", "780 ms"}, {"undo", "220 ms"}, {"check", "96 ms"},
+		{"send", "Checkout restored on v2.7"}, {"reset", "870 ms"},
+	} {
+		s.Click(step.action)
+		if screen := r.Render(s.Result()); !strings.Contains(screen, step.want) {
+			t.Fatalf("after %s want %q in:\n%s", step.action, step.want, screen)
+		}
+	}
+	if events := s.Events(); len(events) != 1 || events[0].Type != "continue_conversation" || !strings.Contains(events[0].Message, "96 ms") {
+		t.Fatalf("unexpected handoff: %+v", events)
+	}
+}
+
+func TestLunarDescent(t *testing.T) {
+	s := golang.NewSession(golang.TerminalLibrary(), string(golang.LanderExample), nil)
+	r := golang.NewRenderer(44, false)
+	screen := func(want string, buttons string) {
+		t.Helper()
+		result := s.Result()
+		if len(result.Errors) > 0 || len(result.Unresolved) > 0 || result.Incomplete {
+			t.Fatalf("invalid flight: %+v", result)
+		}
+		var ids []string
+		for _, item := range golang.Focusables(result.Root) {
+			ids = append(ids, item.ID)
+		}
+		if got := strings.Join(ids, " "); got != buttons {
+			t.Errorf("controls = %q, want %q", got, buttons)
+		}
+		if got := r.Render(result); !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	const all = "coast burn restart"
+	screen("68 m", all)
+	for _, button := range strings.Fields("coast coast coast burn burn coast burn") {
+		s.Click(button)
+	}
+	screen("Soft landing!", "restart")
+	s.Click("restart")
+	screen("68 m", all)
+	for range 3 {
+		s.Click("burn")
+	}
+	screen("0 / 3", "coast restart")
+	for range 7 {
+		s.Click("coast")
+	}
+	screen("Hard landing!", "restart")
+}
+
 func TestSolarForecast(t *testing.T) {
 	session := golang.NewSession(golang.TerminalLibrary(), string(golang.SolarExample), nil)
 	renderer := golang.NewRenderer(52, false)

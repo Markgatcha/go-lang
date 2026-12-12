@@ -17,16 +17,18 @@ import (
 //	go run ./cmd/go-lang -completions zsh > _go-lang
 //	go run ./cmd/go-lang -completions fish > go-lang.fish
 func completionsScript(shell string) (string, error) {
+	var script string
 	switch strings.ToLower(strings.TrimSpace(shell)) {
 	case "bash":
-		return bashCompletion, nil
+		script = bashCompletion
 	case "zsh":
-		return zshCompletion, nil
+		script = zshCompletion
 	case "fish":
-		return fishCompletion, nil
+		script = fishCompletion
 	default:
 		return "", fmt.Errorf("go-lang: unsupported shell %q (want bash, zsh, or fish)", shell)
 	}
+	return strings.ReplaceAll(script, "{{demos}}", strings.Join(demoNames(), " ")), nil
 }
 
 const bashCompletion = `# bash completion for go-lang
@@ -34,7 +36,7 @@ const bashCompletion = `# bash completion for go-lang
 _go_lang_complete() {
     local cur prev flags demos shells
     flags="-color --color -completions --completions -delay-ms --delay-ms -demo --demo -file --file -h --help -help -html --html -inspect --inspect -json --json -list --list -live --live -max-lines --max-lines -no-color --no-color -once --once -replay --replay -sse --sse -stdin --stdin -tools --tools -tour --tour -trace --trace -ui --ui -width --width"
-    demos="signup dashboard repos live liveboard gallery solar"
+    demos="{{demos}}"
     shells="bash zsh fish"
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
@@ -100,8 +102,8 @@ _go_lang() {
     _arguments \
         '-completions[print shell completion script and exit]:shell:(bash zsh fish)' \
         '--completions[print shell completion script and exit]:shell:(bash zsh fish)' \
-        '-demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery solar)' \
-        '--demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery solar)' \
+        '-demo[built-in demo]:demo:({{demos}})' \
+        '--demo[built-in demo]:demo:({{demos}})' \
         '-file[OpenUI Lang source file]:file:_files -g "*.lang"' \
         '--file[OpenUI Lang source file]:file:_files -g "*.lang"' \
         '-html[write standalone HTML rendering to path (or - for stdout)]:html:_files' \
@@ -157,7 +159,7 @@ const fishCompletion = `# fish completion for go-lang
 
 complete -c go-lang -s h -l help -f -d 'show help'
 complete -c go-lang -l completions -r -f -a 'bash zsh fish' -d 'print shell completion script and exit'
-complete -c go-lang -l demo -r -f -a 'signup dashboard repos live liveboard gallery solar' -d 'built-in demo'
+complete -c go-lang -l demo -r -f -a '{{demos}}' -d 'built-in demo'
 complete -c go-lang -l file -r -d 'OpenUI Lang source file'
 complete -c go-lang -l html -r -d 'write standalone HTML rendering to path (or - for stdout)'
 complete -c go-lang -l replay -r -d 'export an offline stream player (or - for stdout)'

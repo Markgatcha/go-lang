@@ -1,0 +1,24 @@
+root = Stack([header, metrics, graph, log, controls], "column", 1)
+header = CardHeader("ON CALL / CHECKOUT", "Simulation   /   Restore p95 below 200 ms")
+$phase = 0
+$scaled = false
+$report = false
+closed = $phase == 2
+slow = $phase == 0
+trend = slow ? ($scaled ? [92, 101, 98, 310, 540, 870, 810, 780] : [92, 101, 98, 310, 540, 870]) : (closed ? [98, 310, 540, 870, 420, 220, 155, 118, 96] : [92, 101, 98, 310, 540, 870, 420, 220])
+metrics = Stack([latency, errors, version], "row", 2)
+latency = Metric("p95", @Last(trend) + " ms")
+errors = Metric("Errors", slow ? "12.5%" : (closed ? "0.1%" : "2.4%"))
+version = Metric("Release", slow ? "v2.8" : "v2.7")
+graph = Card([TextContent("Latency / ms per minute"), LineChart([], [Series("p95", trend)], "braille", null, null, 6)], closed ? "success" : "warning", "column", 0, null, null, null, "rounded")
+alert = Callout("error", "09:06  Checkout timeout", $scaled ? "Extra workers helped little. Check the release." : "Errors started with the 09:03 deploy.")
+watch = Callout("warning", "09:08  Rollback complete", "Latency is falling. Check the next three samples.")
+summary = "Checkout restored on v2.7, p95 96 ms"
+resolved = Callout("success", "09:11  Service restored", $report ? summary : "Three healthy samples. Ready for handoff.")
+log = slow ? alert : (closed ? resolved : watch)
+controls = Buttons(slow ? ($scaled ? [undo, reset] : [scale, undo, reset]) : (closed ? ($report ? [reset] : [send, reset]) : [check, reset]), "row")
+scale = Button("Scale", @Set($scaled, true))
+undo = Button("Roll back", @Set($phase, 1))
+check = Button("Verify", @Set($phase, 2))
+send = Button("Prepare summary", Action([@Set($report, true), @ToAssistant(summary, {scaled: $scaled})]))
+reset = Button("Restart", @Reset($phase, $scaled, $report))

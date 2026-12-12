@@ -67,6 +67,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 
 type typedField struct {
 	value    any
+	binding  string
 	form     string
 	compType string
 }
@@ -86,6 +87,7 @@ type Session struct {
 	result    *Result
 
 	mutationResults map[string]any
+	notifications   sessionExtraState
 }
 
 // NewSession parses source against lib and prepares it for
@@ -180,16 +182,29 @@ func (s *Session) Type(inputName string, value any) *Result {
 		}
 		form = s.formOf(el)
 	}
-	s.typed[target] = typedField{value: value, form: form, compType: strings.ToLower(el.Type)}
+	field := typedField{value: value, form: form, compType: strings.ToLower(el.Type)}
 	if b, ok := el.Get("value").(*Binding); ok && b != nil {
-		s.overrides[b.Name] = value
-		s.result = s.parser.SetState(b.Name, value)
-		s.notifyNewEvents()
-		return s.result
+		field.binding = b.Name
+		s.setState(b.Name, value)
+	} else {
+		s.result = s.parser.Feed("")
 	}
-	s.result = s.parser.Feed("")
+	s.typed[target] = field
 	s.notifyNewEvents()
 	return s.result
+}
+
+// Keep edited fields in sync with actions and other controls sharing
+// their binding, including the values submitted in form events.
+func (s *Session) setState(name string, value any) {
+	s.overrides[name] = value
+	for key, field := range s.typed {
+		if field.binding != "" && field.binding == name {
+			field.value = value
+			s.typed[key] = field
+		}
+	}
+	s.result = s.parser.SetState(name, value)
 }
 
 // Click runs the action plan of the statement named stmtName (a
@@ -214,15 +229,13 @@ func (s *Session) Click(stmtName string) []Event {
 				continue
 			}
 			varName, _ := step.Args[0].(string)
-			s.overrides[varName] = step.Args[1]
 			setInPlan[varName] = true
-			s.result = s.parser.SetState(varName, step.Args[1])
+			s.setState(varName, step.Args[1])
 		case "Reset":
 			for _, a := range step.Args {
 				varName, _ := a.(string)
 				if d, ok := s.defaults[varName]; ok {
-					s.overrides[varName] = d
-					s.result = s.parser.SetState(varName, d)
+					s.setState(varName, d)
 				}
 			}
 		case "Run":

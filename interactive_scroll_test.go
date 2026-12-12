@@ -123,7 +123,7 @@ func TestInteractiveScrollRendersWindow(t *testing.T) {
 	s := NewSession(lib, tallSource(60), nil)
 	var out bytes.Buffer
 	cn := &interactiveCore{s: s, out: &out, width: 72, color: false,
-		buffers: map[string]string{}, selIdx: map[string]int{}, height: 10}
+		height: 10}
 	focus := 0
 	cn.render(&focus)
 	first := out.String()

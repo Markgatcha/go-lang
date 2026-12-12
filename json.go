@@ -148,7 +148,7 @@ func plainDeep(v any) any {
 
 // trailingStateName returns the `$name` a streamed text ends on, which may
 // still be growing ("$d" of "$dishes"), or "" when there is none.
-func trailingStateName(raw string) string {
+func trailingStateName(raw []byte) string {
 	end := len(raw)
 	i := end
 	for i > 0 && isWordByte(raw[i-1]) {
@@ -157,7 +157,7 @@ func trailingStateName(raw string) string {
 	if i == end || i == 0 || raw[i-1] != '$' {
 		return ""
 	}
-	return raw[i-1 : end]
+	return string(raw[i-1 : end])
 }
 
 func isWordByte(c byte) bool {

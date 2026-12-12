@@ -121,6 +121,46 @@ func TestInteractiveMouseClickActivatesButton(t *testing.T) {
 	}
 }
 
+func TestResetControlsBeforeNextEdit(t *testing.T) {
+	s := NewSession(nil, `$name = "Go"
+$line = "A"
+$gain = 10
+root = Stack([name, line, gain, reset])
+name = Input("title", "Title", "text", null, $name)
+line = Select("route", [SelectItem("A"), SelectItem("B"), SelectItem("C")], null, null, $line)
+gain = Slider("Gain", $gain, 0, 20)
+reset = Button("Reset", @Reset($name, $line, $gain))
+`, nil)
+	var out bytes.Buffer
+	// Edit each field, reset, then edit again from the defaults.
+	keys := "x\t\x1b[B\t\x1b[C\t\r\ty\t\x1b[B\t\x1b[Cq"
+	if err := s.RunInteractive(&out, strings.NewReader(keys), 72, false); err != nil {
+		t.Fatal(err)
+	}
+	state := s.State()
+	if state["$name"] != "Goy" || state["$line"] != "B" || state["$gain"] != float64(11) {
+		t.Fatalf("stale values after reset: %+v", state)
+	}
+	if !strings.Contains(out.String(), "55%") {
+		t.Error("slider did not render numeric state")
+	}
+}
+
+func TestSelectPrefersValueOverEarlierLabel(t *testing.T) {
+	src := "$choice = \"b\"\nroot = Select(\"route\", [SelectItem(\"a\", \"b\"), SelectItem(\"b\", \"Bay\"), SelectItem(\"c\", \"Park\")], null, null, $choice)\n"
+	s := NewSession(nil, src, nil)
+	screen := NewRenderer(52, false).Render(s.Result())
+	if strings.Contains(screen, "> b") || !strings.Contains(screen, "> Bay") {
+		t.Errorf("expected only the option with value b to be marked:\n%s", screen)
+	}
+	if err := s.RunInteractive(&bytes.Buffer{}, strings.NewReader("\x1b[Bq"), 52, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.State()["$choice"]; got != "c" {
+		t.Fatalf("Down selected %v, want c", got)
+	}
+}
+
 func TestInteractiveSelectAndQuitKeys(t *testing.T) {
 	lib := TerminalLibrary()
 	src := "$choice = \"a\"\nroot = Stack([sel, TextContent($choice)])\nsel = Select(\"sel\", [SelectItem(\"a\", \"A\"), SelectItem(\"b\", \"B\")], null, null, $choice)\n"

@@ -324,7 +324,7 @@ func (p *Parser) read(final bool) (*program, string, bool) {
 	// A $name ending the raw text may still be growing, as $d grows into
 	// $dishes: it is not declared until the whole name appears in the
 	// pending text, or the stream is complete.
-	tailName := trailingStateName(string(p.raw))
+	tailName := trailingStateName(p.raw)
 	if tailName != "" && (!strings.HasSuffix(pendingText, tailName) ||
 		mentions(pendingText[:len(pendingText)-len(tailName)], tailName)) {
 		tailName = ""

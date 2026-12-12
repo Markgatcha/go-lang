@@ -51,17 +51,50 @@ func resolveWidth(flagWidth int, explicit bool, columnsEnv string) int {
 	return 72
 }
 
+// Keep -demo, -list, flag help and shell completions in sync.
+var demos = []struct {
+	name, description string
+	source            []byte
+}{
+	{"signup", "sign-up form (default)", oui.SignupExample},
+	{"dashboard", "KPIs, tabs, table, bar chart, slider", oui.DashboardExample},
+	{"repos", "reactive $variables + @Filter/@Sort table", oui.ReposExample},
+	{"live", "live Query via -live URL (stdlib HTTP host tool)", oui.LiveExample},
+	{"liveboard", "GitHub, weather, Hacker News and xkcd (needs -tools)", oui.LiveboardExample},
+	{"gallery", "every terminal-library component in one program", oui.GalleryExample},
+	{"solar", "switch weather to recalculate generation and grid demand", oui.SolarExample},
+	{"showcase", "bordered cards, palette charts, code block", oui.ShowcaseExample},
+	{"lander", "land a lunar module with three braking burns (-ui)", oui.LanderExample},
+	{"capacity", "balance traffic and worker cost with sliders (-ui)", oui.CapacityExample},
+	{"transit", "search departures and compare train fares (-ui)", oui.TransitExample},
+	{"incident", "restore checkout and prepare a local handoff (-ui)", oui.IncidentExample},
+}
+
+func demoNames() []string {
+	names := make([]string, len(demos))
+	for i, demo := range demos {
+		names[i] = demo.name
+	}
+	return names
+}
+
+func demoSource(name string) []byte {
+	if name == "" {
+		name = "signup"
+	}
+	for _, demo := range demos {
+		if strings.EqualFold(name, demo.name) {
+			return demo.source
+		}
+	}
+	return nil
+}
+
 func writeDemos(w io.Writer) {
 	fmt.Fprintln(w, "Built-in demos:")
-	fmt.Fprintln(w, "  signup      sign-up form (default)")
-	fmt.Fprintln(w, "  dashboard   KPIs, tabs, table, bar chart, slider")
-	fmt.Fprintln(w, "  solar       switch weather to recalculate generation and grid demand")
-	fmt.Fprintln(w, "  repos       reactive $variables + @Filter/@Sort table")
-	fmt.Fprintln(w, "  live        live Query via -live URL (stdlib HTTP host tool)")
-	fmt.Fprintln(w, "  liveboard   github + weather + hacker news + xkcd image (needs -tools)")
-	fmt.Fprintln(w, "  gallery     every terminal-library component in one program")
-	fmt.Fprintln(w, "  showcase    design tour: bordered cards, palette charts, code block")
-	fmt.Fprintln(w, "Example files: examples/signup.lang, examples/dashboard.lang, examples/repos.lang, examples/showcase.lang")
+	for _, demo := range demos {
+		fmt.Fprintf(w, "  %-11s %s  (examples/%s.lang)\n", demo.name, demo.description, demo.name)
+	}
 }
 
 // formatInspect renders a compact parse inspection report, in the spirit
