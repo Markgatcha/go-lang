@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	oui "github.com/Markgatcha/go-lang"
+	"github.com/Markgatcha/go-lang/internal/web"
 )
 
 //go:embed replay.html
@@ -66,7 +67,8 @@ func (r *replay) add(chunk, screen string, result *oui.Result) error {
 }
 
 func (r *replay) writeTo(w io.Writer, width, delay int) error {
-	before, after, ok := strings.Cut(replayTemplate, "<!-- recording -->")
+	page := strings.Replace(replayTemplate, "/* terminal.js */", web.TerminalJS, 1)
+	before, after, ok := strings.Cut(page, "<!-- recording -->")
 	if !ok {
 		return errors.New("missing recording placeholder")
 	}

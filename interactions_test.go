@@ -11,6 +11,44 @@ import (
 	golang "github.com/Markgatcha/go-lang"
 )
 
+func TestLunarDescent(t *testing.T) {
+	s := golang.NewSession(golang.TerminalLibrary(), string(golang.LanderExample), nil)
+	r := golang.NewRenderer(44, false)
+	screen := func(want string, buttons string) {
+		t.Helper()
+		result := s.Result()
+		if len(result.Errors) > 0 || len(result.Unresolved) > 0 || result.Incomplete {
+			t.Fatalf("invalid flight: %+v", result)
+		}
+		var ids []string
+		for _, item := range golang.Focusables(result.Root) {
+			ids = append(ids, item.ID)
+		}
+		if got := strings.Join(ids, " "); got != buttons {
+			t.Errorf("controls = %q, want %q", got, buttons)
+		}
+		if got := r.Render(result); !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	const all = "coast burn restart"
+	screen("68 m", all)
+	for _, button := range strings.Fields("coast coast coast burn burn coast burn") {
+		s.Click(button)
+	}
+	screen("Soft landing!", "restart")
+	s.Click("restart")
+	screen("68 m", all)
+	for range 3 {
+		s.Click("burn")
+	}
+	screen("0 / 3", "coast restart")
+	for range 7 {
+		s.Click("coast")
+	}
+	screen("Hard landing!", "restart")
+}
+
 func TestSolarForecast(t *testing.T) {
 	session := golang.NewSession(golang.TerminalLibrary(), string(golang.SolarExample), nil)
 	renderer := golang.NewRenderer(52, false)

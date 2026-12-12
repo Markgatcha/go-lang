@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:">
+<title>Go Lang · OpenUI playground</title>
+<!-- Go license -->
+<style>
+* { box-sizing:border-box }
+:root {
+  color-scheme:dark;
+  --mono:"Cascadia Mono",Consolas,Menlo,monospace;
+  --ink:#e9efff; --dim:#a6b3cc; --line:#2c354b; --aqua:#72f2cf;
+  font:15px Inter,"Segoe UI",sans-serif;
+  background:#090d18; color:var(--ink)
+}
+body {
+  min-height:100dvh; padding:0 max(3vw, 16px) 16px; margin:0;
+  background:radial-gradient(ellipse at 73% -20%,#1a2849,transparent 60%)
+}
+header,nav,footer,.bar,h1,main { display:flex; align-items:center }
+header,nav,footer,main { max-width:1360px; margin:auto }
+header { height:82px; gap:18px }
+h1 { font-size:23px; letter-spacing:-1px; gap:11px; margin:0 }
+.logo { color:#09241e; background:var(--aqua); font:bold 20px var(--mono); border-radius:8px; padding:5px 8px; letter-spacing:-2px }
+header small { border-left:1px solid #47506b; padding-left:18px; color:#bfcae3; font-size:15px }
+a { color:inherit; text-underline-offset:4px }
+header a { margin-left:auto; text-decoration:none; font-weight:600; color:var(--aqua) }
+header a:hover,footer a:hover { color:white }
+nav { gap:10px; margin-bottom:16px }
+button,select {
+  border:1px solid #35405b; border-radius:8px; background:#192137; color:inherit;
+  cursor:pointer; font:600 14px Inter,"Segoe UI",sans-serif; min-height:40px; padding:0 16px
+}
+button:hover,select:hover { background:#26324e }
+button:disabled { opacity:.55; cursor:wait }
+:focus-visible { outline:2px solid var(--aqua); outline-offset:2px }
+select { min-width:192px; padding-right:8px }
+#stream { background:var(--aqua); color:#0b302b; border:0; margin-left:auto; min-width:142px }
+#stream:hover { background:#a1ffe6 }
+main { align-items:stretch; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:#101626 }
+section { min-width:0; flex:1; display:flex; flex-direction:column }
+#editor { border-right:1px solid var(--line) }
+.bar { padding:0 20px; height:48px; border-bottom:1px solid var(--line); gap:10px; font-size:14px; font-weight:600 }
+.bar small { margin-left:auto; color:var(--dim); font:12px var(--mono) }
+.bar b { color:var(--aqua); font:600 15px var(--mono) }
+textarea,pre {
+  margin:0; width:100%; overflow:auto; height:clamp(490px, calc(100dvh - 280px), 770px);
+  scrollbar-width:thin; scrollbar-color:#3d4661 transparent; font-variant-ligatures:none
+}
+textarea {
+  background:#101626; color:#c7d8ff; padding:20px; resize:none; border:none;
+  font:14px/1.65 var(--mono); overflow-wrap:anywhere; caret-color:var(--aqua)
+}
+textarea:focus { outline-offset:-2px }
+textarea:read-only { color:#abf4de }
+#output { background:#090f1d; container-type:inline-size }
+pre {
+  padding:20px 0 36px max(12px,calc(50% - 22ch)); color:var(--ink);
+  font:clamp(10px,min(3.34cqw,calc((100dvh - 340px) / 30)),20px)/1.21 var(--mono);
+  font-variant-ligatures:none
+}
+pre button {
+  vertical-align:middle; font:600 .9em var(--mono); color:var(--ink); background:#1b2b48;
+  padding:0 1.3em; min-height:2.7em; border-color:#466190
+}
+pre button:first-of-type { background:#86acff; border-color:#86acff; color:#0b1831 }
+pre button:hover { background:var(--aqua); border-color:var(--aqua); color:#102926 }
+footer { flex-wrap:wrap; gap:12px; padding:16px 0; font-size:13px; color:var(--dim) }
+footer a { margin-left:auto }
+#status { color:var(--aqua); font:13px var(--mono); overflow-wrap:anywhere; max-width:100% }
+#detail { flex:1; min-width:0; overflow-wrap:anywhere }
+@media(max-width:850px) {
+  header { height:66px }
+  header small { display:none }
+  main { flex-direction:column-reverse }
+  #editor { border-right:none; border-top:1px solid var(--line) }
+  nav { gap:6px; margin-bottom:12px }
+  nav button,select { padding:0 9px; min-width:0; font-size:13px }
+  #stream { min-width:0 }
+  select { flex:1 }
+  .bar { padding:0 12px; height:42px }
+  pre { font-size:min(3.32cqw,18px); height:auto; min-height:min(102cqw,545px); max-height:76dvh; padding-top:14px; padding-bottom:22px }
+  pre button { min-height:40px }
+  textarea { height:320px; padding:14px; font-size:16px }
+  footer { align-items:flex-start }
+  #detail { flex-basis:100%; order:3 }
+}
+@media(max-width:480px) {
+  body { padding:0 10px 12px }
+  h1 { font-size:19px; gap:8px }
+  header a { font-size:13px }
+  .bar small { font-size:11px }
+  pre { max-height:none }
+}
+</style>
+<header>
+  <h1><span class="logo" aria-hidden="true">&gt;_</span>Go Lang</h1>
+  <small>OpenUI playground</small>
+  <a href="https://www.burnthechat.com/?project=913d844e-8e76-4d51-bf4b-44edcc08435d" target="_blank" rel="noopener">Vote on Burn The Chat ↗</a>
+</header>
+<nav aria-label="Playground controls">
+  <select id="demo" aria-label="Example">
+    <option value="lander">Lunar descent</option>
+    <option value="solar">Solar forecast</option>
+    <option value="showcase">Component tour</option>
+  </select>
+  <button id="reset" title="Restore the original example">Reset</button>
+  <button id="stream" disabled>▶ Stream</button>
+</nav>
+<main>
+  <section id="editor">
+    <label for="source" class="bar"><b aria-hidden="true">{ }</b> Edit OpenUI <small id="file"></small></label>
+    <textarea id="source" spellcheck="false" maxlength="16384" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+  </section>
+  <section id="output">
+    <div class="bar"><b aria-hidden="true">&gt;_</b> Terminal <small>Go / WebAssembly</small></div>
+    <pre id="terminal" aria-label="Terminal output" tabindex="0">Starting Go…</pre>
+  </section>
+</main>
+<footer>
+  <span id="status" role="status">Loading renderer…</span>
+  <span id="detail"></span>
+  <a href="https://github.com/Markgatcha/go-lang" target="_blank" rel="noopener">Source on GitHub ↗</a>
+</footer>
+<noscript>Enable JavaScript to run the Go renderer.</noscript>
+<script type="application/json" id="examples"><!-- examples --></script>
+<script type="text/plain" id="engine">
+/* wasm_exec.js */
+async function boot() {
+  const go = new Go();
+  const compressed = Uint8Array.from(atob("<!-- wasm -->"), c => c.charCodeAt(0));
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const {instance} = await WebAssembly.instantiate(await new Response(stream).arrayBuffer(), go.importObject);
+  await go.run(instance);
+  postMessage("stopped");
+}
+boot().catch(() => postMessage("stopped"));
+</script>
+<script>
+"use strict";
+/* terminal.js */
+
+const el = id => document.getElementById(id);
+const examples = JSON.parse(el("examples").textContent);
+const source = el("source");
+const terminal = el("terminal");
+const demo = el("demo");
+const play = el("stream");
+let worker, timer, watchdog, ready = false;
+let version = 0;
+let chunks = null;
+let nextChunk = 0;
+let program = "";
+let focusID = "";
+
+function fail() {
+  clearTimeout(watchdog);
+  stopStream();
+  worker?.terminate();
+  ready = false;
+  play.disabled = true;
+  terminal.textContent = "Renderer stopped. Reset to retry in a browser with WebAssembly and gzip support.";
+  el("status").textContent = "Offline renderer unavailable";
+}
+
+function start() {
+  const url = URL.createObjectURL(new Blob([el("engine").textContent], {type:"text/javascript"}));
+  try {
+    worker = new Worker(url);
+    worker.onerror = fail;
+    worker.onmessage = receive;
+    watchdog = setTimeout(fail, 20000);
+  } catch {
+    fail();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function send(message) {
+  if (!ready) return;
+  clearTimeout(watchdog);
+  watchdog = setTimeout(fail, 6000);
+  worker.postMessage({...message, version});
+}
+
+function receive({data}) {
+  if (data === "stopped") return fail();
+  if (data === "ready") {
+    ready = true;
+    play.disabled = false;
+    render();
+    return;
+  }
+  if (data.version !== version) return;
+  clearTimeout(watchdog);
+  paint(data.screen, terminal, data.actions);
+  if (focusID) {
+    const buttons = [...terminal.querySelectorAll("button")];
+    const target = buttons.find(button => button.dataset.id === focusID) || buttons[0];
+    target?.focus({preventScroll:true});
+    focusID = "";
+  }
+  el("status").textContent = data.statements + " statements";
+  el("detail").textContent = data.detail;
+  if (chunks) timer = setTimeout(step, Math.max(20, 4500 / chunks.length));
+}
+
+function render() {
+  send({kind:"render", source:source.value});
+}
+
+function stopStream() {
+  clearTimeout(timer);
+  version++;
+  terminal.querySelectorAll("button").forEach(button => button.disabled = true);
+  if (chunks) source.value = program;
+  chunks = null;
+  source.readOnly = false;
+  play.textContent = "▶ Stream";
+  focusID = "";
+}
+
+function load() {
+  stopStream();
+  source.value = examples[demo.value];
+  source.scrollTop = terminal.scrollTop = 0;
+  el("file").textContent = demo.value + ".lang";
+  if (ready) render();
+  else {
+    worker?.terminate();
+    clearTimeout(watchdog);
+    start();
+  }
+}
+
+function step() {
+  if (nextChunk === chunks.length) {
+    stopStream();
+    render();
+    return;
+  }
+  const chunk = chunks[nextChunk++];
+  source.value += chunk;
+  source.scrollTop = source.scrollHeight;
+  send({kind:nextChunk === 1 ? "start" : "feed", chunk});
+}
+
+play.onclick = () => {
+  if (chunks) {
+    stopStream();
+    render();
+    return;
+  }
+  stopStream();
+  program = source.value;
+  // Split by code point so even a partial expression preserves Unicode.
+  chunks = program.match(/.{1,16}/gsu) || [];
+  nextChunk = 0;
+  source.readOnly = true;
+  source.value = "";
+  terminal.scrollTop = 0;
+  play.textContent = "Skip to end";
+  step();
+};
+source.oninput = () => {
+  stopStream();
+  timer = setTimeout(render, 160);
+};
+terminal.onclick = event => {
+  const id = event.target.dataset.id;
+  if (!id || chunks) return;
+  focusID = id;
+  send({kind:"click", id});
+};
+demo.onchange = el("reset").onclick = load;
+load();
+</script>
+</html>

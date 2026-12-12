@@ -22,6 +22,11 @@ var DashboardExample []byte
 //go:embed examples/solar.lang
 var SolarExample []byte
 
+// LanderExample is a turn-based lunar landing game written in OpenUI Lang.
+//
+//go:embed examples/lander.lang
+var LanderExample []byte
+
 // ReposExample is the reactive searchable/sortable table pattern from the OpenUI docs.
 //
 //go:embed examples/repos.lang

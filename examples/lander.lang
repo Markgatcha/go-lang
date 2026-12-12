@@ -1,0 +1,26 @@
+root = Stack([title, gauges, sky, radio, keys], "column", 1)
+title = CardHeader("LUNAR DESCENT", "Touch down at 4 m/s or slower.")
+$alt = 68
+$speed = 10
+$fuel = 3
+gauges = Stack([height, rate, tank], "row", 2)
+height = Card([Metric("Altitude", $alt + " m")], "info", "column", 0, null, null, null, "rounded")
+rate = Card([Metric("Descent", $speed + " m/s")], $speed > 4 ? "warning" : "success", "column", 0, null, null, null, "rounded")
+tank = Card([Metric("Burns", $fuel + " / 3")], "success", "column", 0, null, null, null, "rounded")
+sky = Card([scene], "info", "column", 0, null, null, null, "rounded")
+ship = "       .        /==\\             +\n  *            [::o:]        .\n              _/____\\_\n"
+terrain = "▄▆█▇▅▃▂▂▁▁▂▁▁▁━━━━━━━━▁▁▁▂▁▂▃▆▅▃▅▇██▅▃"
+rows = @Ceil($alt / 14)
+near = "     +                     .\n"
+far = "            .                   *\n"
+space = ["", near, near + far, near + far + "\n", far + "\n" + near + far, near + far + "\n" + near + far]
+scene = CodeBlock(space[5 - rows] + ship + space[rows] + terrain)
+done = $alt == 0
+safe = $speed <= 4
+radio = Callout(done ? (safe ? "success" : "error") : "info", done ? (safe ? "Soft landing!" : "Hard landing! Try again.") : "Coast +2 m/s   /   Burn -5 m/s")
+keys = Buttons(done ? [restart] : ($fuel > 0 ? [coast, burn, restart] : [coast, restart]), "row")
+fall = $speed + 2
+brake = @Max([1, $speed - 5])
+coast = Button("Coast", Action([@Set($alt, @Max([0, $alt - fall])), @Set($speed, fall)]))
+burn = Button("Burn", Action([@Set($alt, @Max([0, $alt - brake])), @Set($speed, brake), @Set($fuel, $fuel - 1)]))
+restart = Button("Restart", @Reset($alt, $speed, $fuel))

@@ -68,7 +68,7 @@ func summary(out io.Writer, result *oui.Result, bytes int) int {
 func main() {
 	var (
 		file             = flag.String("file", "", "OpenUI Lang source file")
-		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery, solar or showcase")
+		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery, solar, showcase or lander")
 		stdin            = flag.Bool("stdin", false, "stream-render from stdin")
 		once             = flag.Bool("once", false, "render one static frame (no animation)")
 		width            = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
@@ -264,6 +264,8 @@ func main() {
 		src = oui.DashboardExample
 	case strings.EqualFold(*demo, "solar"):
 		src = oui.SolarExample
+	case strings.EqualFold(*demo, "lander"):
+		src = oui.LanderExample
 	case strings.EqualFold(*demo, "repos"):
 		src = oui.ReposExample
 	case strings.EqualFold(*demo, "live"):

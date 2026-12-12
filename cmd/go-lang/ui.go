@@ -56,6 +56,7 @@ func writeDemos(w io.Writer) {
 	fmt.Fprintln(w, "  signup      sign-up form (default)")
 	fmt.Fprintln(w, "  dashboard   KPIs, tabs, table, bar chart, slider")
 	fmt.Fprintln(w, "  solar       switch weather to recalculate generation and grid demand")
+	fmt.Fprintln(w, "  lander      land a lunar module with three braking burns (-ui)")
 	fmt.Fprintln(w, "  repos       reactive $variables + @Filter/@Sort table")
 	fmt.Fprintln(w, "  live        live Query via -live URL (stdlib HTTP host tool)")
 	fmt.Fprintln(w, "  liveboard   github + weather + hacker news + xkcd image (needs -tools)")

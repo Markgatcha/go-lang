@@ -1,17 +1,44 @@
-# Go Lang - an OpenUI renderer for Go terminals
+# Go Lang · Streaming OpenUI for your terminal
 
-Go Lang makes OpenUI render somewhere it does not run yet: your terminal.
+Go Lang turns a stream of OpenUI Lang into a working terminal UI as the
+statements arrive. One Go binary, zero external dependencies.
 
-It reads a streaming OpenUI Lang program (the line-oriented language an
-LLM emits), builds the component tree statement by statement as the stream
-arrives, and draws it as native terminal UI - cards, forms, KPIs, tables,
-charts, tabs, and buttons - updating live while the answer streams.
+**[Download the browser playground](https://nightly.link/Markgatcha/go-lang/workflows/ci/master/go-lang-playground.zip)** · **[Vote for Go Lang on Burn The Chat](https://www.burnthechat.com/?project=913d844e-8e76-4d51-bf4b-44edcc08435d)** · [Watch the 4K demo](https://x.com/hitvdrs_rblx/status/2131507802333990995)
 
-↓ streamed into the terminal, live ↓
+[![A lunar lander streams into a terminal. Coast adds speed and a burn slows the descent.](docs/lander.gif)](#play-lunar-descent)
 
-![demo](docs/demo.gif)
+## Play Lunar Descent
 
-▶ [Watch the 4K demo](https://x.com/hitvdrs_rblx/status/2131507802333990995) · [Liveboard demo](docs/ARCHITECTURE.md)
+Start 68 meters above the Moon. You have **three burns** to touch down at
+**4 m/s or slower**. Each turn lasts one second. Coast adds 2 m/s to your
+descent speed. Burn takes off 5 m/s, down to a minimum of 1 m/s.
+
+**In a browser** unzip the [latest CI build](https://nightly.link/Markgatcha/go-lang/workflows/ci/master/go-lang-playground.zip)
+and open `playground.html` in a modern browser. Click **Coast** or **Burn**,
+or press **Stream** to watch the cockpit assemble. Try changing `$alt` to
+`42` in the editor. Editing the source starts a fresh session.
+
+**In a terminal** run this from the repository, then use Tab and Enter or
+click the buttons. Press `q` to quit.
+
+```sh
+go run ./cmd/go-lang -demo lander -ui -width 44
+```
+
+The [entire game](examples/lander.lang) runs on OpenUI state and actions.
+The same Go parser, renderer and session run in both places. The browser
+build compiles Go to WebAssembly and bundles it with the examples in one
+offline file. To build it yourself with Go 1.27+, run `go run ./cmd/playground`
+from the repository root.
+
+The playground also includes a solar forecast and a component tour.
+It supports named buttons, shows outgoing event messages locally and
+uses image fallbacks. Use the terminal for form input and live tools.
+
+## How it works
+
+Send a root layout first. Go Lang fills in each referenced component as
+its definition arrives, even when the stream splits a statement.
 
 ```text
 root = Stack([title, chart])
@@ -19,7 +46,9 @@ title = TextContent("Launch week")
 chart = BarChart(["Mon", "Tue"], [Series("Signups", [42, 67])])
 ```
 
-Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
+![Streaming terminal demo](docs/demo.gif)
+
+Built for [Burn The Chat, Track 1 · Renderer](https://www.burnthechat.com/?project=913d844e-8e76-4d51-bf4b-44edcc08435d). [Liveboard architecture](docs/ARCHITECTURE.md)
 
 **59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **87 components (all 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal, HTML, and JSON output
 
@@ -133,7 +162,7 @@ unchanged. Try it all in one program with
 | Dependencies | Zero external dependencies (Go standard library only) | External Go modules (Bubble Tea, Lip Gloss, and others) | Node 22.12+ and pnpm; built on `@openuidev/lang-core` |
 | Conformance | 59/59 Level-1 fixtures, 12/12 Level-2 cases (`testdata/conformance/1.0`) | No conformance claim in its README | Runs upstream 1.0 fixtures through its `<Renderer>` (153 tests total, per its README) |
 | Components | 87 (all 82 upstream standard) | Listed by category; no upstream-standard total stated | All 82 standard components |
-| Outputs | Terminal, standalone HTML (`-html`), offline stream replay (`-replay`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
+| Outputs | Terminal, WebAssembly playground, standalone HTML (`-html`), offline stream replay (`-replay`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
 | Install | `go install github.com/Markgatcha/go-lang/cmd/go-lang@latest` | `git clone` + `go build ./cmd/openui-go` | `git clone` + `pnpm install` + `pnpm dev` (packages not on npm yet) |
 
 ## Why Lang
