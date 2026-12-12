@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Markgatcha/go-lang/internal/console"
 )
 
 // Interactive terminal driving: a full-screen loop over a Session,
@@ -30,6 +32,8 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 	}
 	restore, _ := setupRaw(in)
 	defer restore()
+	restoreOutput := console.EnableOutput(out)
+	defer restoreOutput()
 	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h")
 	defer func() {
 		_, _ = io.WriteString(out, "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l")

@@ -17,6 +17,11 @@ var SignupExample []byte
 //go:embed examples/dashboard.lang
 var DashboardExample []byte
 
+// SolarExample switches an hourly generation forecast between two weather conditions.
+//
+//go:embed examples/solar.lang
+var SolarExample []byte
+
 // ReposExample is the reactive searchable/sortable table pattern from the OpenUI docs.
 //
 //go:embed examples/repos.lang

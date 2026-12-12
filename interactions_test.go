@@ -5,10 +5,34 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	golang "github.com/Markgatcha/go-lang"
 )
+
+func TestSolarForecast(t *testing.T) {
+	session := golang.NewSession(golang.TerminalLibrary(), string(golang.SolarExample), nil)
+	renderer := golang.NewRenderer(52, false)
+	check := func(values ...string) {
+		t.Helper()
+		result := session.Result()
+		if len(result.Errors) != 0 {
+			t.Fatal(result.Errors)
+		}
+		screen := renderer.Render(result)
+		for _, value := range values {
+			if !strings.Contains(screen, value) {
+				t.Errorf("missing %q in forecast:\n%s", value, screen)
+			}
+		}
+	}
+	check("272 kWh", "42 kW", "68%", "Grid 128")
+	session.Click("clouds")
+	check("164 kWh", "29 kW", "41%", "Grid 236")
+	session.Click("clear")
+	check("272 kWh", "42 kW", "68%", "Grid 128")
+}
 
 func TestSessionClickTypeAndRun(t *testing.T) {
 	lib := golang.TerminalLibrary()
