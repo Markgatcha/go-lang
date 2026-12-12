@@ -7,6 +7,12 @@ LLM emits), builds the component tree statement by statement as the stream
 arrives, and draws it as native terminal UI - cards, forms, KPIs, tables,
 charts, tabs, and buttons - updating live while the answer streams.
 
+↓ streamed into the terminal, live ↓
+
+![demo](docs/demo.gif)
+
+▶ [Watch the 4K demo](https://x.com/hitvdrs_rblx/status/2131507802333990995) · [Liveboard demo](docs/ARCHITECTURE.md)
+
 ```text
 root = Stack([title, chart])
 title = TextContent("Launch week")
@@ -18,10 +24,6 @@ Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 **59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **87 components (all 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal, HTML, and JSON output
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.27+-blue.svg?style=flat-square)](go.mod) [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg?style=flat-square)]() [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
-
-![demo](docs/demo.gif)
-
-▶ [Watch the 4K demo](https://x.com/hitvdrs_rblx/status/2131507802333990995) · [Liveboard demo](docs/ARCHITECTURE.md)
 
 ## Quickstart
 
@@ -45,6 +47,7 @@ go run ./cmd/go-lang -demo solar -ui          # switch forecasts with Tab and En
 go run ./cmd/go-lang -demo dashboard          # KPIs, tabs, table, charts
 go run ./cmd/go-lang -demo liveboard -tools   # every built-in live tool in one program
 go run ./cmd/go-lang -demo gallery            # every terminal-library component
+go run ./cmd/go-lang -demo showcase           # bordered cards, palette charts, code, table
 ```
 
 
@@ -98,8 +101,30 @@ openui    │  4200 │   310
 On Windows PowerShell, replace the last line with
 `Get-Content examples/signup.lang | go run ./cmd/go-lang -stdin`.
 
-The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
+The demo honors `NO_COLOR`, `CLICOLOR=0`, and `TERM=dumb` (override with
+`-color`; disable anytime with `-no-color`), and auto-detects width from
 `COLUMNS` when `-width` is not given. Run `go run ./cmd/go-lang -h` for flags.
+
+## Color & themes
+
+Color is hand-rolled with zero dependencies: the renderer detects your
+terminal's color profile from the environment (`DetectColorProfile()`) and
+downsamples a small built-in hex palette to whatever it supports -
+truecolor (24-bit), 256-color, or 16-color ANSI. Detection follows the
+usual conventions: `COLORTERM=truecolor`/`24bit` and terminals such as
+Ghostty, Kitty, and WezTerm get truecolor, a `TERM` containing
+`256color` gets 256 colors, and everything else falls back to 16 colors.
+
+The CLI honors `NO_COLOR` (any value, including empty), `CLICOLOR=0`, and
+`TERM=dumb` by disabling color; `-no-color` disables it explicitly and
+`-color` forces color back on. Palette entries such as `accent`
+(`#7AA2F7`), `success` (`#9ECE6A`), `warning` (`#E0AF68`), and `border`
+(`#3B4261`) are exposed for reuse, and charts draw their series from the
+same palette. Cards can opt into a framed look with the `border` prop
+(`border="rounded"`, `"normal"`, or `"double"`) plus extra inner
+horizontal padding via `padding`; without `border`, card output is
+unchanged. Try it all in one program with
+`go run ./cmd/go-lang -demo showcase`.
 
 ## How it compares
 

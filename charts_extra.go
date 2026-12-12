@@ -475,7 +475,7 @@ func (r *Renderer) radarChartLines(e *Element, width int) []string {
 			name = fmt.Sprintf("Series %d", si+1)
 		}
 		if name != "" {
-			lines = append(lines, r.styled("█", chartCodes[si%len(chartCodes)])+" "+name)
+			lines = append(lines, r.styled("█", r.chartCode(si))+" "+name)
 		}
 	}
 
@@ -542,7 +542,7 @@ func (r *Renderer) radarChartLines(e *Element, width int) []string {
 			if si > 0 {
 				b.WriteString(" ")
 			}
-			b.WriteString(r.styled("█", chartCodes[si%len(chartCodes)]))
+			b.WriteString(r.styled("█", r.chartCode(si)))
 			if i < len(s.vals) {
 				b.WriteString(cxFmtNum(s.vals[i]))
 			} else {
@@ -676,7 +676,7 @@ func (r *Renderer) radialChartLines(e *Element, width int) []string {
 		if maxV > 0 {
 			barLen = int(math.Round(cxNorm(v, maxV) * float64(barArea)))
 		}
-		bar := r.styled(strings.Repeat("█", barLen), chartCodes[i%len(chartCodes)])
+		bar := r.styled(strings.Repeat("█", barLen), r.chartCode(i))
 		lines = append(lines, padVis(labelFor(i), labelW)+" "+bar+" "+num+pct)
 	}
 	return cxFinishLines(lines, width)
@@ -996,7 +996,7 @@ func (r *Renderer) scatterChartLines(e *Element, width int) []string {
 				return
 			}
 			if curOwner >= 0 {
-				row.WriteString(r.styled(seg.String(), chartCodes[curOwner%len(chartCodes)]))
+				row.WriteString(r.styled(seg.String(), r.chartCode(curOwner)))
 			} else {
 				row.WriteString(seg.String())
 			}
@@ -1070,7 +1070,7 @@ func (r *Renderer) scatterChartLines(e *Element, width int) []string {
 			if name == "" {
 				name = fmt.Sprintf("Series %d", si+1)
 			}
-			lines = append(lines, r.styled("█", chartCodes[si%len(chartCodes)])+" "+name)
+			lines = append(lines, r.styled("█", r.chartCode(si))+" "+name)
 		}
 	}
 	return cxFinishLines(lines, width)

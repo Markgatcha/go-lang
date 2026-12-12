@@ -42,14 +42,18 @@ func TestHighlightedCodeLinesColorAndWrap(t *testing.T) {
 	}
 
 	// Colored Go snippet: keyword, string, number and comment spans.
+	// The renderer carries no explicit profile, so effectiveProfile
+	// defaults to ANSI256 and the codes below are the palette hexes
+	// downsampled to the 256-color cube (accent 111, success 149,
+	// warning 179, muted 102, cyan 117).
 	code := "package main\nfunc main() { x := 42; s := \"hi\" } // done"
 	colored := renderCode(code, "go", 72, true)
 	for _, want := range []string{
-		"\x1b[38;5;81mfunc\x1b[0m",    // keyword
-		"\x1b[38;5;150m\"hi\"\x1b[0m", // string
-		"\x1b[38;5;214m42\x1b[0m",     // number
-		"\x1b[2m// done\x1b[0m",       // comment
-		"\x1b[38;5;81m|\x1b[0m ",      // original gutter framing
+		"\x1b[38;5;111mfunc\x1b[0m",    // keyword, accent #7AA2F7
+		"\x1b[38;5;149m\"hi\"\x1b[0m",  // string, success #9ECE6A
+		"\x1b[38;5;179m42\x1b[0m",      // number, warning #E0AF68
+		"\x1b[38;5;102m// done\x1b[0m", // comment, muted #7A8299
+		"\x1b[38;5;111m|\x1b[0m ",      // gutter framing, accent
 	} {
 		if !strings.Contains(colored, want) {
 			t.Errorf("colored output missing %q:\n%q", want, colored)
@@ -80,13 +84,13 @@ func TestHighlightedCodeLinesColorAndWrap(t *testing.T) {
 
 	// Python hash comments and the C-like fallback (block comment).
 	py := renderCode("x = 'a' # note", "python", 72, true)
-	for _, want := range []string{"\x1b[38;5;150m'a'\x1b[0m", "\x1b[2m# note\x1b[0m"} {
+	for _, want := range []string{"\x1b[38;5;149m'a'\x1b[0m", "\x1b[38;5;102m# note\x1b[0m"} {
 		if !strings.Contains(py, want) {
 			t.Errorf("python output missing %q:\n%q", want, py)
 		}
 	}
 	cLike := renderCode("int x; /* c */", "", 72, true)
-	for _, want := range []string{"\x1b[38;5;81mint\x1b[0m", "\x1b[2m/* c */\x1b[0m"} {
+	for _, want := range []string{"\x1b[38;5;117mint\x1b[0m", "\x1b[38;5;102m/* c */\x1b[0m"} { // int: primitive type, cyan
 		if !strings.Contains(cLike, want) {
 			t.Errorf("c-like output missing %q:\n%q", want, cLike)
 		}
@@ -137,10 +141,14 @@ func TestHighlightLexerEdges(t *testing.T) {
 	render := func(code, language string) string {
 		return golang.NewRenderer(220, true).RenderString(codeBlockEl(code, language))
 	}
-	kw := func(s string) string { return "\x1b[38;5;81m" + s + "\x1b[0m" }
-	str := func(s string) string { return "\x1b[38;5;150m" + s + "\x1b[0m" }
-	num := func(s string) string { return "\x1b[38;5;214m" + s + "\x1b[0m" }
-	cmt := func(s string) string { return "\x1b[2m" + s + "\x1b[0m" }
+	// ANSI256-default codes (no explicit renderer profile):
+	// keyword accent 111, string success 149, number warning 179,
+	// comment muted 102, primitive type cyan 117.
+	kw := func(s string) string { return "\x1b[38;5;111m" + s + "\x1b[0m" }
+	str := func(s string) string { return "\x1b[38;5;149m" + s + "\x1b[0m" }
+	num := func(s string) string { return "\x1b[38;5;179m" + s + "\x1b[0m" }
+	cmt := func(s string) string { return "\x1b[38;5;102m" + s + "\x1b[0m" }
+	typ := func(s string) string { return "\x1b[38;5;117m" + s + "\x1b[0m" }
 
 	cases := []struct {
 		name     string
@@ -280,6 +288,16 @@ func TestHighlightLexerEdges(t *testing.T) {
 			[]string{kw("for"), kw("import"), kw("return"), kw("if")},
 		},
 		{
+			"java primitive types are cyan", "int x; boolean y; long z;", "java",
+			[]string{typ("int"), typ("boolean"), typ("long")},
+			[]string{kw("int"), kw("boolean"), kw("long")},
+		},
+		{
+			"go predeclared types stay plain", "var x int", "go",
+			[]string{kw("var")},
+			[]string{typ("int"), kw("int")},
+		},
+		{
 			"raw string backslash is literal", "s := `a\\\"b`; return 1", "go",
 			[]string{str("`a\\\"b`"), kw("return")},
 			nil,
@@ -302,5 +320,37 @@ func TestHighlightLexerEdges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestHighlightTrueColorAndColorOff pins the profile-aware path:
+// an explicit TrueColor profile emits 38;2; sequences built from
+// the palette hexes, and Color=false suppresses every code even
+// with a TrueColor profile set.
+func TestHighlightTrueColorAndColorOff(t *testing.T) {
+	code := "func main() { x := 42; s := \"hi\" } // done"
+	trueColor := golang.NewRenderer(72, true, golang.WithColorProfile(golang.ProfileTrueColor)).RenderString(codeBlockEl(code, "go"))
+	for _, want := range []string{
+		"\x1b[38;2;122;162;247mfunc\x1b[0m",    // keyword: accent #7AA2F7
+		"\x1b[38;2;158;206;106m\"hi\"\x1b[0m",  // string: success #9ECE6A
+		"\x1b[38;2;224;175;104m42\x1b[0m",      // number: warning #E0AF68
+		"\x1b[38;2;122;130;153m// done\x1b[0m", // comment: muted #7A8299
+		"\x1b[38;2;122;162;247m|\x1b[0m ",      // gutter: accent
+	} {
+		if !strings.Contains(trueColor, want) {
+			t.Errorf("truecolor output missing %q:\n%q", want, trueColor)
+		}
+	}
+	if strings.Contains(trueColor, "38;5;") {
+		t.Errorf("truecolor output contains a 256-color code:\n%q", trueColor)
+	}
+
+	// Color off beats an explicit TrueColor profile: no codes.
+	plain := golang.NewRenderer(72, false, golang.WithColorProfile(golang.ProfileTrueColor)).RenderString(codeBlockEl(code, "go"))
+	if want := "| " + code; plain != want {
+		t.Errorf("color-off output = %q, want %q", plain, want)
+	}
+	if strings.ContainsRune(plain, '\x1b') {
+		t.Errorf("color-off output contains ESC: %q", plain)
 	}
 }

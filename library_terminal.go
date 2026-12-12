@@ -23,7 +23,7 @@ func TerminalLibrary() *Library {
 	bind := func(name string) Prop { return Prop{Name: name, Bindable: true} }
 
 	add("Stack", req("children"), opt("direction"), opt("gap"), opt("align"), opt("justify"), opt("wrap"))
-	add("Card", req("children"), opt("variant"), opt("direction"), opt("gap"), opt("align"), opt("justify"), opt("wrap"))
+	add("Card", req("children"), opt("variant"), opt("direction"), opt("gap"), opt("align"), opt("justify"), opt("wrap"), opt("border"), opt("padding"))
 	add("CardHeader", req("title"), opt("subtitle"))
 	add("Header", req("title"), opt("subtitle"))
 	add("TextContent", req("text"), opt("size"))

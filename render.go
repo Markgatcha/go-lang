@@ -15,8 +15,12 @@ import (
 // (or any compatible LibrarySpec): components are dispatched by their
 // library type name and props are read by name.
 type Renderer struct {
-	Width      int
-	Color      bool
+	Width int
+	Color bool
+	// Profile is the color profile used for palette-based styling
+	// (see borderCodeFor). The zero value, ProfileNone, means the
+	// deterministic default: ProfileANSI256 when Color is on.
+	Profile    ColorProfile
 	MaxLines   int // when > 0, output is truncated to this many lines
 	FocusIndex int // -1 (default) = legacy first-button focus; >=0 focuses that focusable
 	focusCount int
@@ -50,6 +54,13 @@ func WithMaxLines(n int) RendererOption {
 // during rendering, for example for accessibility tours.
 func WithFocusIndex(i int) RendererOption {
 	return func(r *Renderer) { r.FocusIndex = i }
+}
+
+// WithColorProfile sets the color profile used for palette-based
+// styling. ProfileNone keeps the deterministic default (ANSI256
+// when color is on); see effectiveProfile.
+func WithColorProfile(p ColorProfile) RendererOption {
+	return func(r *Renderer) { r.Profile = p }
 }
 
 // NewRenderer returns a Renderer for the given terminal width (<=0 means
@@ -697,18 +708,96 @@ func borderCode(variant string) string {
 	}
 }
 
+// effectiveProfile resolves the profile palette styling should use:
+// no color at all when Color is off, the deterministic ANSI256
+// default when no profile was requested, and the requested profile
+// otherwise.
+func (r *Renderer) effectiveProfile() ColorProfile {
+	if !r.Color {
+		return ProfileNone
+	}
+	if r.Profile == ProfileNone {
+		return ProfileANSI256
+	}
+	return r.Profile
+}
+
+// borderCodeFor returns the SGR code for a variant's palette color
+// under the renderer's effective profile. It is the profile-aware
+// counterpart of borderCode, which stays unchanged for the legacy
+// (no border prop) card path.
+func (r *Renderer) borderCodeFor(variant string) string {
+	key := "muted"
+	switch variant {
+	case "info":
+		key = "info"
+	case "success":
+		key = "success"
+	case "warning":
+		key = "warning"
+	case "error", "danger":
+		key = "danger"
+	}
+	return r.effectiveProfile().FG(Palette[key])
+}
+
 func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []string {
-	code := borderCode(e.String("variant"))
+	variant := e.String("variant")
+	borderStyle := e.String("border")
+	padding := int(numProp(e, "padding", 0))
+	if padding < 0 {
+		padding = 0
+	}
+	if borderStyle == "" && padding == 0 {
+		// Legacy path: byte-identical to the historical rendering,
+		// normal corners colored with borderCode.
+		code := borderCode(variant)
+		innerW := width - 4
+		if innerW < 6 {
+			return r.stackLines(e.Elements("children"), width, dir, gap)
+		}
+		inner := r.stackLines(e.Elements("children"), innerW, dir, gap)
+		lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
+		for _, cl := range inner {
+			lines = append(lines, r.styled("│", code)+" "+fitVis(cl, innerW)+" "+r.styled("│", code))
+		}
+		lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
+		return lines
+	}
+	// Opt-in bordered path: border="rounded"|"normal"|"double"
+	// selects the corner and edge glyphs and colors them with
+	// borderCodeFor; padding adds extra inner horizontal padding
+	// on both sides. Padding without a border prop keeps the
+	// legacy corners and color.
+	tl, tr, bl, br := "┌", "┐", "└", "┘"
+	horiz, vert := "─", "│"
+	code := borderCode(variant)
+	switch borderStyle {
+	case "rounded":
+		tl, tr, bl, br = "╭", "╮", "╰", "╯"
+		code = r.borderCodeFor(variant)
+	case "double":
+		tl, tr, bl, br = "╔", "╗", "╚", "╝"
+		horiz, vert = "═", "║"
+		code = r.borderCodeFor(variant)
+	case "normal":
+		code = r.borderCodeFor(variant)
+	}
 	innerW := width - 4
 	if innerW < 6 {
 		return r.stackLines(e.Elements("children"), width, dir, gap)
 	}
-	inner := r.stackLines(e.Elements("children"), innerW, dir, gap)
-	lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
-	for _, cl := range inner {
-		lines = append(lines, r.styled("│", code)+" "+fitVis(cl, innerW)+" "+r.styled("│", code))
+	if maxPad := (innerW - 1) / 2; padding > maxPad {
+		padding = maxPad
 	}
-	lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
+	contentW := innerW - 2*padding
+	inner := r.stackLines(e.Elements("children"), contentW, dir, gap)
+	pad := strings.Repeat(" ", padding)
+	lines := []string{r.styled(tl+strings.Repeat(horiz, innerW+2)+tr, code)}
+	for _, cl := range inner {
+		lines = append(lines, r.styled(vert, code)+" "+pad+fitVis(cl, contentW)+pad+" "+r.styled(vert, code))
+	}
+	lines = append(lines, r.styled(bl+strings.Repeat(horiz, innerW+2)+br, code))
 	return lines
 }
 

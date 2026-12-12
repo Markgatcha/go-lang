@@ -8,8 +8,11 @@ import (
 // Lightweight syntax highlighting for CodeBlock lines.
 //
 // highlightedCodeLines is a drop-in replacement for codeBlockLines: it
-// keeps the exact framing of the original (a "|" gutter in 38;5;81
-// followed by one space) and only adds color spans inside the code.
+// keeps the exact framing of the original (a "|" gutter, now in
+// the palette accent color, followed by one space) and only adds
+// color spans inside the code. The gutter and keyword colors come
+// from highlightPalette, resolved through the renderer's
+// effective color profile.
 // Long lines are wrapped with wrapText on the plain text first and
 // each wrapped segment is highlighted afterwards, so a wrap can never
 // split an ANSI sequence. Lines that already fit are passed through
@@ -28,6 +31,7 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 	if avail < 1 {
 		avail = 1
 	}
+	cols := r.highlightPalette()
 	split := strings.Split(code, "\n")
 	out := make([]string, 0, len(split))
 	for _, cl := range split {
@@ -38,7 +42,7 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 			segments = wrapText(cl, avail)
 		}
 		for _, segment := range segments {
-			line := r.styled("|", "38;5;81") + " " + r.highlightCodeSegment(segment, keywords, hashComments, rust)
+			line := r.styled("|", cols.keyword) + " " + r.highlightCodeSegment(segment, keywords, hashComments, rust)
 			out = append(out, truncVis(line, width))
 		}
 	}
@@ -46,16 +50,20 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 }
 
 // highlightCodeSegment colorizes one plain code segment (a single
-// line, or one wrapped piece of a line). Keywords use 38;5;81,
-// strings 38;5;150, numbers 38;5;214 and comments dim "2"; anything
-// else is emitted plain. With Color disabled it returns the segment
-// unchanged, so no markup is ever introduced on the plain path.
+// line, or one wrapped piece of a line) with the semantic palette
+// resolved by highlightPalette: keywords in accent, primitive
+// type keywords in cyan, strings in success, numbers in warning
+// and comments in muted; anything else is emitted plain. Token
+// spans are exactly as before — only the ANSI codes changed. With
+// Color disabled it returns the segment unchanged, so no markup
+// is ever introduced on the plain path.
 // hashComments enables Python '#' comments and triple-quoted
 // strings; rust makes a lone '\” a lifetime, not a char literal.
 func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool, hashComments bool, rust bool) string {
 	if !r.Color {
 		return segment
 	}
+	cols := r.highlightPalette()
 	runes := []rune(segment)
 	var b strings.Builder
 	b.Grow(len(segment) + 16)
@@ -63,7 +71,7 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 		c := runes[i]
 		// Comments: // and /* */ everywhere, # for Python.
 		if c == '/' && i+1 < len(runes) && runes[i+1] == '/' {
-			b.WriteString(r.styled(string(runes[i:]), "2"))
+			b.WriteString(r.styled(string(runes[i:]), cols.comment))
 			break
 		}
 		if c == '/' && i+1 < len(runes) && runes[i+1] == '*' {
@@ -74,12 +82,12 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 					break
 				}
 			}
-			b.WriteString(r.styled(string(runes[i:end]), "2"))
+			b.WriteString(r.styled(string(runes[i:end]), cols.comment))
 			i = end
 			continue
 		}
 		if hashComments && c == '#' {
-			b.WriteString(r.styled(string(runes[i:]), "2"))
+			b.WriteString(r.styled(string(runes[i:]), cols.comment))
 			break
 		}
 		// Strings and char literals: "...", '...', `...`.
@@ -115,7 +123,7 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 					}
 					j++
 				}
-				b.WriteString(r.styled(string(runes[i:end]), "38;5;150"))
+				b.WriteString(r.styled(string(runes[i:end]), cols.str))
 				i = end
 				continue
 			}
@@ -133,7 +141,7 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 			if j > len(runes) {
 				j = len(runes)
 			}
-			b.WriteString(r.styled(string(runes[i:j]), "38;5;150"))
+			b.WriteString(r.styled(string(runes[i:j]), cols.str))
 			i = j
 			continue
 		}
@@ -183,7 +191,7 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 					j++
 				}
 			}
-			b.WriteString(r.styled(string(runes[i:j]), "38;5;214"))
+			b.WriteString(r.styled(string(runes[i:j]), cols.num))
 			i = j
 			continue
 		}
@@ -195,7 +203,11 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 			}
 			word := string(runes[i:j])
 			if keywords[word] {
-				b.WriteString(r.styled(word, "38;5;81"))
+				sgr := cols.keyword
+				if codeHLTypeWords[word] {
+					sgr = cols.typ
+				}
+				b.WriteString(r.styled(word, sgr))
 			} else {
 				b.WriteString(word)
 			}
@@ -206,6 +218,33 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 		i++
 	}
 	return b.String()
+}
+
+// codeHLPalette holds the resolved SGR parameters for one color
+// profile. An empty field means "emit plain" (ProfileNone, or an
+// invalid hex): styled() returns the text unchanged for "".
+type codeHLPalette struct {
+	keyword string // Palette["accent"]
+	str     string // Palette["success"]
+	num     string // Palette["warning"]
+	comment string // Palette["muted"]
+	typ     string // Palette["cyan"]
+}
+
+// highlightPalette resolves the semantic syntax palette through
+// the renderer's effective color profile (ANSI256 when the
+// renderer carries no explicit profile), so the same tokens
+// downsample correctly to TrueColor, 256-color and 16-color
+// terminals and vanish entirely when color is off.
+func (r *Renderer) highlightPalette() codeHLPalette {
+	p := r.effectiveProfile()
+	return codeHLPalette{
+		keyword: p.FG(Palette["accent"]),
+		str:     p.FG(Palette["success"]),
+		num:     p.FG(Palette["warning"]),
+		comment: p.FG(Palette["muted"]),
+		typ:     p.FG(Palette["cyan"]),
+	}
 }
 
 // codeHLIsRustCharLiteral reports whether runes[i] (a '\”) opens a
@@ -254,6 +293,18 @@ func codeHLWordSet(words ...string) map[string]bool {
 	}
 	return m
 }
+
+// Primitive type keywords that already appear in the Java and
+// C-like keyword sets below. They keep their existing keyword
+// spans but take the "cyan" palette color; the check in
+// highlightCodeSegment is gated on the language keyword set, so
+// a type word that is a plain predeclared identifier in the
+// language (Go's int, say) stays plain — no new spans, only
+// different ANSI codes on existing ones.
+var codeHLTypeWords = codeHLWordSet(
+	"bool", "boolean", "byte", "char", "double", "float", "int",
+	"long", "short", "signed", "unsigned", "void",
+)
 
 var codeHLKeywordsGo = codeHLWordSet(
 	"break", "case", "chan", "const", "continue", "default", "defer",

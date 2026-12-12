@@ -89,7 +89,28 @@ func anyFloats(list []any) []float64 {
 	return out
 }
 
-var chartCodes = []string{"38;5;214", "38;5;81", "38;5;42", "38;5;227", "38;5;31", "38;5;202", "38;5;211"}
+// chartCode returns the SGR foreground parameters for chart series si
+// (0-based), wrapping around the semantic chart palette
+// (ChartPaletteHex: accent, success, warning, purple, cyan, danger).
+// The series hex is resolved through the renderer's effective color
+// profile, so the same series renders natively in truecolor, ANSI-256,
+// and ANSI-16 terminals. With color off, effectiveProfile yields
+// ProfileNone and FG returns "", which styled() already treats as
+// unstyled. A nil receiver yields "".
+func (r *Renderer) chartCode(si int) string {
+	if r == nil {
+		return ""
+	}
+	pal := ChartPaletteHex()
+	if len(pal) == 0 {
+		return ""
+	}
+	si %= len(pal)
+	if si < 0 {
+		si += len(pal)
+	}
+	return r.effectiveProfile().FG(pal[si])
+}
 
 func (r *Renderer) barLines(e *Element, width int) []string {
 	labels, series := parseChartAny(r, e.Get("labels"), e.Get("series"))
@@ -140,7 +161,7 @@ func (r *Renderer) barLines(e *Element, width int) []string {
 					barLen = 0
 				}
 			}
-			bar := r.styled(strings.Repeat("█", barLen), chartCodes[si%len(chartCodes)])
+			bar := r.styled(strings.Repeat("█", barLen), r.chartCode(si))
 			num := strconv.FormatFloat(val, 'f', -1, 64)
 			lines = append(lines, truncVis(padVis(label, labelW)+" │"+bar+" "+num, width))
 		}

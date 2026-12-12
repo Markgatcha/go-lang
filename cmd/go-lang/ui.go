@@ -13,8 +13,8 @@ import (
 )
 
 // colorEnabled reports whether ANSI color should be used, honoring the
-// NO_COLOR convention (any value, including empty, disables color) and
-// TERM=dumb terminals. An explicit -color flag overrides the
+// NO_COLOR convention (any value, including empty, disables color),
+// CLICOLOR=0, and TERM=dumb terminals. An explicit -color flag overrides the
 // environment (per the NO_COLOR guidance that CLI arguments take
 // precedence over the environment variable); -no-color disables.
 func colorEnabled(noColorFlag, forceColor bool) bool {
@@ -25,6 +25,9 @@ func colorEnabled(noColorFlag, forceColor bool) bool {
 		return false
 	}
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
+		return false
+	}
+	if os.Getenv("CLICOLOR") == "0" {
 		return false
 	}
 	if strings.EqualFold(os.Getenv("TERM"), "dumb") {
@@ -57,7 +60,8 @@ func writeDemos(w io.Writer) {
 	fmt.Fprintln(w, "  live        live Query via -live URL (stdlib HTTP host tool)")
 	fmt.Fprintln(w, "  liveboard   github + weather + hacker news + xkcd image (needs -tools)")
 	fmt.Fprintln(w, "  gallery     every terminal-library component in one program")
-	fmt.Fprintln(w, "Example files: examples/signup.lang, examples/dashboard.lang, examples/repos.lang")
+	fmt.Fprintln(w, "  showcase    design tour: bordered cards, palette charts, code block")
+	fmt.Fprintln(w, "Example files: examples/signup.lang, examples/dashboard.lang, examples/repos.lang, examples/showcase.lang")
 }
 
 // formatInspect renders a compact parse inspection report, in the spirit

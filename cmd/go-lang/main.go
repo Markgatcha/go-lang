@@ -68,7 +68,7 @@ func summary(out io.Writer, result *oui.Result, bytes int) int {
 func main() {
 	var (
 		file             = flag.String("file", "", "OpenUI Lang source file")
-		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery or solar")
+		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery, solar or showcase")
 		stdin            = flag.Bool("stdin", false, "stream-render from stdin")
 		once             = flag.Bool("once", false, "render one static frame (no animation)")
 		width            = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
@@ -98,6 +98,7 @@ func main() {
 		fmt.Fprintf(out, "  go run ./cmd/go-lang\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo repos -width 96\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo dashboard -replay demo.html\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo showcase\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang -file examples/dashboard.lang -once\n")
 		fmt.Fprintf(out, "  cat examples/signup.lang | go run ./cmd/go-lang -stdin\n\n")
 		flag.PrintDefaults()
@@ -120,7 +121,27 @@ func main() {
 	visited := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	lib := oui.TerminalLibrary()
-	renderer := oui.NewRenderer(resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")), colorEnabled(*noColor, *colorForce), oui.WithMaxLines(*maxLines))
+	// Color enablement: -color forces color and -no-color disables it.
+	// Otherwise NO_COLOR (any value, incl. empty), CLICOLOR=0 and
+	// TERM=dumb disable color - colorEnabled covers NO_COLOR/TERM=dumb
+	// and CLICOLOR=0 is honored here at the CLI entry point. The
+	// detected profile then picks truecolor / 256-color / 16-color
+	// rendering for the palette downsampling.
+	useColor := colorEnabled(*noColor, *colorForce)
+	if !*colorForce {
+		if _, ok := os.LookupEnv("NO_COLOR"); ok {
+			useColor = false
+		}
+		if os.Getenv("CLICOLOR") == "0" {
+			useColor = false
+		}
+	}
+	renderer := oui.NewRenderer(
+		resolveWidth(*width, visited["width"], os.Getenv("COLUMNS")),
+		useColor,
+		oui.WithColorProfile(oui.DetectColorProfile()),
+		oui.WithMaxLines(*maxLines),
+	)
 	var traceOptList []oui.Option
 	if *traceFlag {
 		traceOptList = append(traceOptList, oui.WithTrace(os.Stderr))
@@ -251,6 +272,8 @@ func main() {
 		src = oui.LiveboardExample
 	case strings.EqualFold(*demo, "gallery"):
 		src = oui.GalleryExample
+	case strings.EqualFold(*demo, "showcase"):
+		src = oui.ShowcaseExample
 	case strings.EqualFold(*demo, "signup"), *demo == "":
 		src = oui.SignupExample
 	default:
@@ -284,7 +307,7 @@ func main() {
 
 	if *interactive {
 		sess := oui.NewSession(lib, string(src), sessionTools)
-		if err := sess.RunInteractive(os.Stdout, os.Stdin, renderer.Width, colorEnabled(*noColor, *colorForce)); err != nil {
+		if err := sess.RunInteractive(os.Stdout, os.Stdin, renderer.Width, useColor); err != nil {
 			fmt.Fprintln(os.Stderr, "go-lang:", err)
 			os.Exit(1)
 		}

@@ -291,7 +291,7 @@ func (r *Renderer) pieLines(e *Element, width int) []string {
 		if count < 1 {
 			count = 1
 		}
-		bar.WriteString(r.styled(strings.Repeat("█", count), chartCodes[i%len(chartCodes)]))
+		bar.WriteString(r.styled(strings.Repeat("█", count), r.chartCode(i)))
 	}
 	lines := []string{truncVis(bar.String(), width)}
 	for i, n := range nums {
@@ -303,7 +303,7 @@ func (r *Renderer) pieLines(e *Element, width int) []string {
 			label = fmt.Sprintf("#%d", i+1)
 		}
 		pct := int(float64(100)*n/total + 0.5)
-		lines = append(lines, truncVis(r.styled("█", chartCodes[i%len(chartCodes)])+" "+label+" "+r.anyText(values[i])+" ("+fmt.Sprint(pct)+"%)", width))
+		lines = append(lines, truncVis(r.styled("█", r.chartCode(i))+" "+label+" "+r.anyText(values[i])+" ("+fmt.Sprint(pct)+"%)", width))
 	}
 	return lines
 }

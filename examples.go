@@ -41,3 +41,9 @@ var LiveboardExample []byte
 //
 //go:embed examples/gallery.lang
 var GalleryExample []byte
+
+// ShowcaseExample is the design-forward demo: rounded bordered KPI
+// cards, palette bar and braille line charts, a code block and a table.
+//
+//go:embed examples/showcase.lang
+var ShowcaseExample []byte
