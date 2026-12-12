@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -69,5 +71,27 @@ func TestReplayFrameLimit(t *testing.T) {
 	recording := replay{count: maxReplayFrames}
 	if err := recording.add("", "", &oui.Result{}); err == nil {
 		t.Fatal("accepted an extra frame")
+	}
+}
+
+func TestFailedReplayPreservesDestination(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "demo.html")
+	if err := os.WriteFile(path, []byte("previous recording"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Force a failure after the output file has been opened.
+	original := replayTemplate
+	defer func() { replayTemplate = original }()
+	replayTemplate = ""
+	var recording replay
+	if err := recording.save(path, 72, 45); err == nil {
+		t.Fatal("expected a write error")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "previous recording" {
+		t.Fatalf("lost previous recording: %q, %v", data, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected files: %v, %v", entries, err)
 	}
 }

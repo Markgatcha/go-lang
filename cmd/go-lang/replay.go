@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	oui "github.com/Markgatcha/go-lang"
@@ -79,10 +80,18 @@ func (r *replay) save(path string, width, delay int) error {
 	if path == "-" {
 		return r.writeTo(os.Stdout, width, delay)
 	}
-	f, err := os.Create(path)
+	// Write alongside the destination so a failed export leaves any
+	// previous recording intact and the final rename stays on one volume.
+	f, err := os.CreateTemp(filepath.Dir(path), ".go-lang-replay-*")
 	if err != nil {
 		return err
 	}
-	writeErr := r.writeTo(f, width, delay)
-	return errors.Join(writeErr, f.Close())
+	err = errors.Join(r.writeTo(f, width, delay), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
