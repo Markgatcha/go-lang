@@ -92,10 +92,8 @@ MarkDownRenderer("# Heading\n- item one\nplain **bold** text")
 	}
 	// New focusables participate in the tour/focus model.
 	n := golang.CountFocusables(res.Root)
-	// Groups (Chips/OptionCards) are deliberately not focus stops
-	// until they have handlers (see UX audit); IconButton is.
-	if n < 1 {
-		t.Errorf("focusables = %d, want >= 1 (IconButton)", n)
+	if n < 3 {
+		t.Errorf("focusables = %d, want >= 3 (Chips, OptionCards, IconButton)", n)
 	}
 	for i := 0; i < n; i++ {
 		_ = golang.NewRenderer(72, true, golang.WithFocusIndex(i)).Render(res)

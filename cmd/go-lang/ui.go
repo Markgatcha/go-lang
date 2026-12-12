@@ -321,10 +321,8 @@ func tourFeatureSteps(result *oui.Result) []tourStep {
 // focusable widgets highlighted. The renderer is left unfocused.
 func runTour(w io.Writer, result *oui.Result, renderer *oui.Renderer, delay time.Duration) int {
 	var focusables []oui.FocusInfo
-	var root *oui.Element
 	if result != nil {
-		root = result.Root
-		focusables = oui.Focusables(root)
+		focusables = result.Focusables()
 	}
 	pause := func() {
 		if delay > 0 {

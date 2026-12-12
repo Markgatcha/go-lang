@@ -182,14 +182,20 @@ func (s *Session) Type(inputName string, value any) *Result {
 		}
 		form = s.formOf(el)
 	}
+	return s.editField(el, target, form, value)
+}
+
+func (s *Session) editField(el *Element, target, form string, value any) *Result {
 	field := typedField{value: value, form: form, compType: strings.ToLower(el.Type)}
-	if b, ok := el.Get("value").(*Binding); ok && b != nil {
+	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		field.binding = b.Name
 		s.setState(b.Name, value)
 	} else {
 		s.result = s.parser.Feed("")
 	}
-	s.typed[target] = field
+	if target != "" && el.Type != "Tabs" {
+		s.typed[target] = field
+	}
 	s.notifyNewEvents()
 	return s.result
 }
@@ -212,8 +218,12 @@ func (s *Session) setState(name string, value any) {
 // events it produced. A @Run step whose tool is not registered stops
 // the plan, mirroring the reference runtime.
 func (s *Session) Click(stmtName string) []Event {
-	start := len(s.events)
 	plan, el := s.planFor(stmtName)
+	return s.runPlan(plan, el)
+}
+
+func (s *Session) runPlan(plan *Plan, el *Element) []Event {
+	start := len(s.events)
 	if plan == nil {
 		return nil
 	}
@@ -513,7 +523,7 @@ func (s *Session) findInput(name string) (*Element, string) {
 		if found != nil {
 			return
 		}
-		if (e.Type == "Input" || e.Type == "TextArea" || e.Type == "Select") && e.String("name") == name {
+		if (e.Type == "Input" || e.Type == "TextArea" || e.Type == "Select" || isGroupType(e.Type)) && e.String("name") == name {
 			found = e
 			foundForm = form
 		}
@@ -523,9 +533,13 @@ func (s *Session) findInput(name string) (*Element, string) {
 
 func (s *Session) formOf(target *Element) string {
 	found := ""
+	exact := false
 	key := shallowKey(target)
 	walkTree(s.result.Root, "", func(e *Element, form string) {
-		if e == target || shallowKey(e) == key {
+		if e == target {
+			found = form
+			exact = true
+		} else if !exact && shallowKey(e) == key {
 			found = form
 		}
 	})
