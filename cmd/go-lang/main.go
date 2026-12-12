@@ -21,6 +21,7 @@ import (
 	"time"
 
 	oui "github.com/Markgatcha/go-lang"
+	"github.com/Markgatcha/go-lang/internal/console"
 )
 
 // drawFrame paints lines from the home position, overwriting
@@ -38,6 +39,8 @@ func drawFrame(w io.Writer, lines []string) {
 		}
 	}
 	b.WriteString("\033[J")
+	restore := console.EnableOutput(w)
+	defer restore()
 	fmt.Fprint(w, b.String())
 }
 
@@ -291,7 +294,9 @@ func main() {
 
 	if *once {
 		result := oui.Parse(string(src), lib, parseOpts...)
+		restore := console.EnableOutput(os.Stdout)
 		fmt.Println(renderer.Render(result))
+		restore()
 		exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
 		return
 	}
