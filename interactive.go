@@ -60,12 +60,10 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 	}()
 
 	focus := 0
-	buffers := map[string]string{}
-	selIdx := map[string]int{}
 	var pend []byte
 	cn := &interactiveCore{
 		s: s, out: out, width: width, color: color,
-		buffers: buffers, selIdx: selIdx, height: terminalHeight(),
+		height: terminalHeight(),
 	}
 	spans := cn.render(&focus)
 	var tickC <-chan time.Time
@@ -116,12 +114,10 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 }
 
 type interactiveCore struct {
-	s       *Session
-	out     io.Writer
-	width   int
-	color   bool
-	buffers map[string]string
-	selIdx  map[string]int
+	s     *Session
+	out   io.Writer
+	width int
+	color bool
 	// height is the terminal height in rows (including the footer
 	// line); 0 derives it from terminalHeight() lazily.
 	height int
@@ -343,32 +339,30 @@ func (cn *interactiveCore) typedValues() map[string]any {
 	return out
 }
 
-func (cn *interactiveCore) bufferFor(el *Element) string {
-	key := elemKey(el)
-	if v, ok := cn.buffers[key]; ok {
-		return v
+// Read from the live session on each edit. A button may have reset
+// the field, or replaced the list of choices since the last keystroke.
+func (cn *interactiveCore) fieldValue(el *Element) any {
+	if b, ok := el.Get("value").(*Binding); ok && b != nil {
+		return cn.s.State()[b.Name]
 	}
-	v := ""
-	if b, isB := el.Get("value").(*Binding); isB && b != nil {
-		if sv, present := cn.s.State()[b.Name]; present {
-			v = jsString(sv)
-		} else {
-			v = anyTextOf(el.Get("value"))
-		}
-	} else if name := el.String("name"); name != "" {
-		if f, present := cn.s.typed[name]; present {
-			v = jsString(f.value)
-		} else {
-			v = anyTextOf(el.Get("value"))
-		}
+	name := el.String("name")
+	if name == "" {
+		name = el.ID
 	}
-	cn.buffers[key] = v
-	return v
+	if field, ok := cn.s.typed[name]; ok {
+		return field.value
+	}
+	return el.Get("value")
 }
 
-func (cn *interactiveCore) applyEdit(el *Element, value string) {
-	cn.buffers[elemKey(el)] = value
-	cn.s.Type(elemKey(el), value)
+func (cn *interactiveCore) applyEdit(el *Element, value any) {
+	if key := elemKey(el); key != "" {
+		cn.s.Type(key, value)
+	} else if b, ok := el.Get("value").(*Binding); ok && b != nil {
+		// An inline Slider has neither a statement ID nor a name prop.
+		cn.s.setState(b.Name, value)
+		cn.s.notifyNewEvents()
+	}
 }
 
 func (cn *interactiveCore) activate(el *Element) *Result {
@@ -397,38 +391,19 @@ func (cn *interactiveCore) cycleSelect(el *Element, dir int) {
 	if len(items) == 0 {
 		return
 	}
-	key := elemKey(el)
-	if _, seeded := cn.selIdx[key]; !seeded {
-		// Seed from the current value so the first Up/Down moves
-		// relative to what is shown, not from index 0.
-		cur := ""
-		if f, ok := cn.s.typed[el.String("name")]; ok {
-			cur = anyTextOf(f.value)
-		}
-		if cur == "" {
-			if b, isB := el.Get("value").(*Binding); isB && b != nil {
-				if sv, present := cn.s.State()[b.Name]; present {
-					cur = anyTextOf(sv)
-				}
-			}
-		}
-		if cur == "" {
-			cur = anyTextOf(el.Get("value"))
-		}
-		base := -1
-		rdr0 := &Renderer{}
-		for i, it := range items {
-			if itemValueAny(rdr0, it) == cur || itemLabelAny(rdr0, it) == cur {
-				base = i
-				break
-			}
-		}
-		cn.selIdx[key] = base
-	}
-	idx := cn.selIdx[key] + dir
-	idx = ((idx % len(items)) + len(items)) % len(items)
-	cn.selIdx[key] = idx
+	cur := anyTextOf(cn.fieldValue(el))
 	rdr := &Renderer{}
+	base := -1
+	for i, item := range items {
+		if itemValueAny(rdr, item) == cur || itemLabelAny(rdr, item) == cur {
+			base = i
+			break
+		}
+	}
+	if base < 0 && dir < 0 {
+		base = 0
+	}
+	idx := (base + dir + len(items)) % len(items)
 	cn.applyEdit(el, itemValueAny(rdr, items[idx]))
 }
 
@@ -440,10 +415,7 @@ func (cn *interactiveCore) adjustSlider(el *Element, dir int) {
 	if maxV <= minV {
 		maxV = minV + 1
 	}
-	cur := anyNum(el.Get("value"), minV)
-	if f, ok := cn.s.typed[elemKey(el)]; ok {
-		cur = anyNum(f.value, cur)
-	}
+	cur := anyNum(cn.fieldValue(el), minV)
 	step := (maxV - minV) / 20
 	if step <= 0 {
 		step = 1
@@ -455,7 +427,7 @@ func (cn *interactiveCore) adjustSlider(el *Element, dir int) {
 	if nv > maxV {
 		nv = maxV
 	}
-	cn.applyEdit(el, strconv.FormatFloat(nv, 'f', -1, 64))
+	cn.applyEdit(el, nv)
 }
 
 func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
@@ -511,14 +483,14 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 			return
 		}
 		if el.Type == "Input" || el.Type == "TextArea" {
-			cn.applyEdit(el, cn.bufferFor(el)+string(ev.ch))
+			cn.applyEdit(el, anyTextOf(cn.fieldValue(el))+string(ev.ch))
 		}
 	case evBackspace:
 		el := current()
 		if el == nil || (el.Type != "Input" && el.Type != "TextArea") {
 			return
 		}
-		buf := []rune(cn.bufferFor(el))
+		buf := []rune(anyTextOf(cn.fieldValue(el)))
 		if len(buf) > 0 {
 			cn.applyEdit(el, string(buf[:len(buf)-1]))
 		}
@@ -718,7 +690,7 @@ type hitSpan struct {
 	col0, col1 int
 }
 
-var spanMarkerRe = regexp.MustCompile("\x1b\\[38;5;(\\d+)m")
+var spanMarkerRe = regexp.MustCompile("\x1b\\[\\?(\\d+)z")
 
 // computeHitMap renders result with span markers and maps screen
 // rows/columns to focusable elements. Returned lines have markers
@@ -732,102 +704,35 @@ func computeHitMap(result *Result, width int, color bool, focus int) ([]string, 
 // selects show what the user typed, not just their literals.
 func computeHitMapTyped(result *Result, width int, color bool, focus int, typed map[string]any) ([]string, []hitSpan) {
 	r := NewRenderer(width, color, WithFocusIndex(focus))
-	r.spanMarker = true
+	r.targets = []hitSpan{}
 	r.typed = typed
-	raw := r.renderLines(result)
-	var focusables []*Element
-	if result != nil {
-		walkFocusables(result.Root, func(e *Element) { focusables = append(focusables, e) })
-	}
-	heights := make([]int, len(focusables))
-	widths := make([]int, len(focusables))
-	for i, el := range focusables {
-		sr := NewRenderer(width, false)
-		sl := sr.RenderString(el)
-		if sl == "" {
-			heights[i] = 1
+	lines := r.renderLines(result)
+	spans := make([]hitSpan, 0, len(r.targets))
+	for row, line := range lines {
+		matches := spanMarkerRe.FindAllStringSubmatchIndex(line, -1)
+		if len(matches) == 0 {
 			continue
 		}
-		lines := strings.Split(sl, "\n")
-		heights[i] = len(lines)
-		for _, l := range lines {
-			if n := len([]rune(l)); n > widths[i] {
-				widths[i] = n
-			}
-		}
-	}
-	var spans []hitSpan
-	clean := make([]string, len(raw))
-	for li, line := range raw {
-		// One span per marker on the line: row layouts place
-		// several focusables on a single physical line.
-		matches := spanMarkerRe.FindAllStringSubmatchIndex(line, -1)
-		for mi, m := range matches {
-			idx, _ := strconv.Atoi(line[m[2]:m[3]])
-			if idx < 0 || idx >= len(focusables) {
+		var clean strings.Builder
+		start, col := 0, 0
+		for _, m := range matches {
+			prefix := line[start:m[0]]
+			clean.WriteString(prefix)
+			col += visLen(prefix)
+			start = m[1]
+			idx, err := strconv.Atoi(line[m[2]:m[3]])
+			if err != nil || idx >= len(r.targets) {
 				continue
 			}
-			col0 := len([]rune(stripANSI(line[:m[0]])))
-			h := 1
-			if idx < len(heights) && heights[idx] > 0 {
-				h = heights[idx]
-			}
-			row1 := li + h
-			if row1 > len(raw) {
-				row1 = len(raw)
-			}
-			col1 := col0 + width
-			if idx < len(widths) && widths[idx] > 0 {
-				col1 = col0 + widths[idx]
-			}
-			if mi+1 < len(matches) {
-				if nc := len([]rune(stripANSI(line[:matches[mi+1][0]]))); nc > col0 {
-					col1 = nc
-				}
-			}
-			spans = append(spans, hitSpan{elem: focusables[idx], idx: idx, row0: li, row1: row1, col0: col0, col1: col1})
+			target := r.targets[idx]
+			target.row0, target.row1 = row, min(row+target.row1, len(lines))
+			target.col0, target.col1 = col, min(col+target.col1, width)
+			spans = append(spans, target)
 		}
+		clean.WriteString(line[start:])
+		lines[row] = clean.String()
 	}
-	for li, line := range raw {
-		for i := range focusables {
-			line = strings.ReplaceAll(line, spanMarkerFor(i), "")
-		}
-		clean[li] = line
-	}
-	return clean, spans
-}
-func stripANSI(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == 'P' {
-			// DCS (Sixel): drop the whole sequence.
-			j := i + 2
-			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == '\\') {
-				j++
-			}
-			if j+1 < len(s) {
-				j += 2
-			} else {
-				j = len(s)
-			}
-			i = j
-			continue
-		}
-		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
-				j++
-			}
-			if j < len(s) {
-				j++
-			}
-			i = j
-			continue
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
+	return lines, spans
 }
 
 // hasAnimatedGIF reports whether the current tree contains an

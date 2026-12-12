@@ -28,12 +28,9 @@ type Renderer struct {
 	state      map[string]any
 	typed      map[string]any // host-typed field values by input name (interactive hosts)
 
-	// spanMarker, when set, tags each focusable element's first
-	// rendered line with an invisible CSI color sequence encoding
-	// its focusable index (see computeHitMap in interactive.go).
-	// Markers are stripped before display.
-	spanMarker  bool
-	markerCount int
+	// A non-nil targets slice enables hit testing. Record dimensions
+	// at the actual layout width, before parents add borders and padding.
+	targets []hitSpan
 
 	// gifCache memoizes decoded animated-GIF frames per src;
 	// animStart anchors frame selection to first render.
@@ -122,7 +119,7 @@ func (r *Renderer) renderLines(result *Result) []string {
 func (r *Renderer) renderRoot(root *Element) []string {
 	r.focusCount = 0
 	r.legacySeen = false
-	r.markerCount = 0
+	r.targets = r.targets[:0]
 	if root == nil {
 		return []string{truncVis("(waiting for OpenUI Lang...)", r.Width)}
 	}
@@ -354,21 +351,23 @@ func planNames(p *Plan) string {
 // --- component rendering ---
 
 func (r *Renderer) renderElement(e *Element, width int) []string {
+	idx := r.focusCount
 	lines := r.renderElementBody(e, width)
-	if r.spanMarker && e != nil && isFocusableType(e.Type) && r.markerCount < 256 {
-		marker := spanMarkerFor(r.markerCount)
-		r.markerCount++
+	if r.targets != nil && e != nil && isFocusableType(e.Type) {
+		// Private CSI markers survive zero-width layout operations and
+		// cannot be mistaken for 256-color foreground sequences.
+		marker := fmt.Sprintf("\x1b[?%dz", len(r.targets))
 		if len(lines) == 0 {
-			lines = []string{marker}
-		} else {
-			lines[0] = marker + lines[0]
+			lines = []string{""}
 		}
+		span := hitSpan{elem: e, idx: idx, row1: len(lines)}
+		for _, line := range lines {
+			span.col1 = max(span.col1, visLen(line))
+		}
+		r.targets = append(r.targets, span)
+		lines[0] = marker + lines[0]
 	}
 	return lines
-}
-
-func spanMarkerFor(i int) string {
-	return fmt.Sprintf("\x1b[38;5;%dm", i)
 }
 
 func (r *Renderer) renderElementBody(e *Element, width int) []string {
@@ -1088,7 +1087,7 @@ func anyElements(elems []*Element) []any {
 
 func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	label := e.String("label")
-	value := numProp(e, "value", 0)
+	value := anyNum(r.resolve(e.Get("value")), 0)
 	if r.typed != nil {
 		if tv, ok := r.typed[e.ID]; ok && e.ID != "" {
 			value = anyNum(tv, value)

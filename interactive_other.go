@@ -3,16 +3,9 @@
 package golang
 
 import (
-	"io"
 	"os"
 	"strconv"
 )
-
-// setupRaw is a no-op off Windows: the interactive loop still runs,
-// but the terminal stays line-buffered (keys arrive on Enter).
-func setupRaw(in io.Reader) (func(), bool) {
-	return func() {}, false
-}
 
 // terminalSize derives size from COLUMNS/LINES (no ioctl here).
 func terminalSize() (int, int, bool) {
