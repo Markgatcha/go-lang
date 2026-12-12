@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -297,7 +298,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "go-lang:", err)
 			os.Exit(1)
 		}
-		if *file == "" && strings.EqualFold(*demo, "incident") {
+		// The bundled program can also be opened via -file.
+		if slices.Equal(src, oui.IncidentExample) {
 			for _, event := range sess.Events() {
 				if event.Type == "continue_conversation" {
 					fmt.Fprintln(os.Stderr, "[incident] "+event.Message)

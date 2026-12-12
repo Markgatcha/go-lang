@@ -54,7 +54,7 @@ func TestIncidentHandoff(t *testing.T) {
 	r := golang.NewRenderer(54, false)
 	for _, step := range []struct{ action, want string }{
 		{"scale", "780 ms"}, {"undo", "220 ms"}, {"check", "96 ms"},
-		{"send", "summary ready"}, {"reset", "870 ms"},
+		{"send", "Checkout restored on v2.7"}, {"reset", "870 ms"},
 	} {
 		s.Click(step.action)
 		if screen := r.Render(s.Result()); !strings.Contains(screen, step.want) {
