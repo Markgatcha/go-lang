@@ -2,6 +2,11 @@ package golang
 
 import _ "embed"
 
+// The embedded programs below back the CLI demos and the test suite.
+// Runnable Example* functions demonstrating the public API (including
+// ExampleSignupExample, which parses SignupExample) live in
+// example_test.go.
+
 // SignupExample is a streaming sign-up form in OpenUI Lang.
 //
 //go:embed examples/signup.lang

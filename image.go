@@ -71,7 +71,10 @@ func imageBlockLines(img image.Image, width int) ([]string, bool) {
 	if sampleRows < 2 {
 		sampleRows = 2
 	}
-	if sampleRows/2 > maxImageRows {
+	// One character row holds two sample rows, so the cap must
+	// compare against the ceiling: 57 sample rows would
+	// otherwise render 29 character rows, over maxImageRows.
+	if (sampleRows+1)/2 > maxImageRows {
 		sampleRows = maxImageRows * 2
 		cols = sampleRows * imgW / imgH
 		if cols < 1 {
@@ -91,6 +94,9 @@ func imageBlockLines(img image.Image, width int) ([]string, bool) {
 			sy = b.Max.Y - 1
 		}
 		rr, gg, bb, aa := img.At(sx, sy).RGBA()
+		// Half-blocks have no alpha: sub-half-opaque pixels render
+		// black, and the rest use premultiplied components, i.e.
+		// composited over black (matching gifanim disposal).
 		if aa < 0x8000 {
 			return 0, 0, 0
 		}

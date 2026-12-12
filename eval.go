@@ -467,14 +467,18 @@ func (e *evaluator) queryResult(st *statement) any {
 				}
 			}
 			result, err := callTool(fn, toolName, argObj)
-			if err == nil {
+			if err != nil {
+				e.report(issue{code: errRuntime, component: toolName})
+			} else if result != nil {
 				if e.cfg.toolCache == nil {
 					e.cfg.toolCache = map[string]any{}
 				}
 				e.cfg.toolCache[key] = result
 				return result
 			}
-			e.report(issue{code: errRuntime, component: toolName})
+			// A nil result means the host has not provided one yet
+			// (pending): fall through to the declared defaults
+			// instead of caching nil as the tool's answer.
 		}
 	}
 	if len(st.expr.kids) > 2 {

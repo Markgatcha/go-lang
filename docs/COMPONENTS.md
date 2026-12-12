@@ -1,24 +1,27 @@
 # Components - terminal coverage
 
-Honest coverage for the terminal surface: `TerminalLibrary` (`library_terminal.go`), rendered by `render.go`, `components_extra.go`, `components_extra2.go` and `charts.go`/`charts_extra.go`.
+Honest coverage for the terminal surface: `TerminalLibrary` (`library_terminal.go`), rendered by `render.go`, `components_extra.go`, `components_extra2.go`, `charts.go`/`charts_extra.go`, `datepicker.go` and `editable.go` (images also via `image.go`, `sixel.go` and `kitty.go`).
 
 ## Counts (computed from source)
 
 - Upstream standard components: **82** (the `components` map in the gpui-openui `openui-library.json`).
-- Registered in `TerminalLibrary`: **85** unique `add(...)` calls.
-- Standard components covered: **80 of 82**.
-- Not yet: **2** - `EditableTable`, `DatePicker`.
+- Registered in `TerminalLibrary`: **87** unique `add(...)` calls.
+- Standard components covered: **82 of 82**.
+- Not yet: **0** - every upstream standard component is registered.
 - Ours beyond the standard: **5** - `Header`, `Metric`, `Skeleton`, `Divider`, `Spacer`.
-- Check: 80 covered + 5 extra = 85 registered; 82 - 2 missing = 80 covered. (85 registered does not mean 85 standard.)
+- Check: 82 covered + 5 extra = 87 registered; 82 - 0 missing = 82 covered. (87 registered does not mean 87 standard.)
+- Asserted by `TestStandardComponentCoverage` (`sweep2_test.go`), which checks both the 87 registered count and the 82/82 standard coverage.
 
 Status key:
 
 - **Native rendering** - dedicated case whose renderer implements the component itself.
 - **Composition** - own case that mainly delegates to another component's renderer or a shared multi-component helper (alias or flag variant).
 - **Data carrier** - spec'd for a parent to consume; no independent visual design (standalone use is a trivial line or the generic fallback).
-- **Not yet** - not registered in `TerminalLibrary`.
+- **Not yet** - not registered in `TerminalLibrary` (none at present).
 
-Standard breakdown: Native rendering 42; Composition 31; Data carrier 7; Not yet 2 (total 82).
+Standard breakdown: Native rendering 44; Composition 31; Data carrier 7; Not yet 0 (total 82). Including the 5 extras (Native 3, Composition 2), all 87 rows break down as Native rendering 47; Composition 33; Data carrier 7.
+
+**Image protocols (gated, not universal):** `Image` tries Kitty graphics first, then Sixel, then half-blocks. Kitty needs `GO_LANG_KITTY=1` or `TERM_PROGRAM` of ghostty/kitty/wezterm (`GO_LANG_KITTY=0` disables it, as does `GO_LANG_SIXEL=0`); Sixel needs `GO_LANG_SIXEL=1` or `TERM_PROGRAM` WezTerm/foot (Windows Terminal is opt-in `GO_LANG_SIXEL=1` only, because it shears long DCS streams; `GO_LANG_SIXEL=0` forces half-blocks). Both protocol paths also need colour on, a loadable image and width >= 16. Components delegating to `Image`/`imageLines` (`ImageBlock`, `ImageGallery`, `ImageText`, `ImageTextLarge`, and the background images in `ContextCardItem`/`VisualCardItem`) inherit the same gating.
 
 ## Table 1 - upstream standard components (82, upstream order)
 
@@ -30,14 +33,14 @@ Standard breakdown: Native rendering 42; Composition 31; Data carrier 7; Not yet
 | `MarkDownRenderer` | Native rendering | markdown subset: headings, lists, quotes, fenced code |
 | `Callout` | Native rendering | variant bar with icon title; body via renderAny |
 | `TextCallout` | Native rendering | variant bar with icon title and description |
-| `Image` | Native rendering | sixel/half-block if loadable, else dim alt/src line |
-| `ImageBlock` | Composition | Image renderer plus alt caption line |
-| `ImageGallery` | Composition | stacked Image per item with numbered caption |
+| `Image` | Native rendering | Kitty/Sixel gated (see Image protocols above), else half-block if loadable; dim alt/src line otherwise |
+| `ImageBlock` | Composition | Image renderer (Kitty/Sixel gated, see Image) plus alt caption line |
+| `ImageGallery` | Composition | stacked Image per item (Kitty/Sixel gated, see Image) with numbered caption |
 | `CodeBlock` | Native rendering | verbatim lines with a coloured bar prefix |
 | `InlineHeader` | Native rendering | bold title, dim subtitle (inline case) |
 | `Table` | Native rendering | headed grid from Col elements; numeric columns right-aligned |
 | `Col` | Data carrier | label/data/type read by Table; no own case |
-| `EditableTable` | Not yet | not registered in TerminalLibrary |
+| `EditableTable` | Native rendering | headed grid with editable `[ value ]` cells; number columns right-aligned; a focus-like prop reverse-videos one cell; malformed props degrade to empty cells |
 | `BarChart` | Native rendering | labelled block bars (label, bar, value) per series |
 | `LineChart` | Native rendering | braille line plot with min/max axis labels |
 | `AreaChart` | Composition | braille plot with fill under the line |
@@ -58,7 +61,7 @@ Standard breakdown: Native rendering 42; Composition 31; Data carrier 7; Not yet
 | `TextArea` | Native rendering | boxed multi-row field (rows clamped 1-8) |
 | `Select` | Native rendering | field line plus up to five item lines, selected marked |
 | `SelectItem` | Data carrier | value/label read by Select helpers; no own case |
-| `DatePicker` | Not yet | not registered in TerminalLibrary |
+| `DatePicker` | Native rendering | compact Sunday-first month calendar for a parseable value, selected day reverse-video or `[day]`; `range` mode highlights both endpoints of a two-date value; missing/unparseable value falls back to the `[ YYYY-MM-DD ]` placeholder |
 | `Slider` | Native rendering | labelled track with thumb and percent suffix |
 | `CheckBoxGroup` | Composition | shared group renderer (checkbox kind) |
 | `CheckBoxItem` | Composition | standalone line via shared group item renderer |
@@ -91,8 +94,8 @@ Standard breakdown: Native rendering 42; Composition 31; Data carrier 7; Not yet
 | `Text` | Native rendering | value plus optional subtext; metric subtext coloured by sign |
 | `BoldText` | Composition | Text renderer with bold flag |
 | `IconText` | Native rendering | title/subtitle line, else icon/tone text |
-| `ImageText` | Composition | Image plus title/subtitle; side-by-side if horizontal |
-| `ImageTextLarge` | Composition | ImageText renderer in large mode |
+| `ImageText` | Composition | Image (Kitty/Sixel gated, see Image) plus title/subtitle; side-by-side if horizontal |
+| `ImageTextLarge` | Composition | ImageText renderer in large mode (image likewise Kitty/Sixel gated) |
 | `MetricIndicatorInline` | Native rendering | bold value, trend in parentheses, subtext |
 | `MetricIndicatorWithStrikethrough` | Native rendering | value with dimmed previous value, trend, subtext |
 | `SnippetCardItem` | Native rendering | lhs/rhs pair on one line |

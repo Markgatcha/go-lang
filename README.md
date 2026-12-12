@@ -17,7 +17,7 @@ chart = BarChart(["Mon", "Tue"], [Series("Signups", [42, 67])])
 
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
-**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **85 components (80 of the 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal + HTML output
+**59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **87 components (all 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal, HTML, and JSON output
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Markgatcha/go-lang/ci.yml?style=flat-square)](https://github.com/Markgatcha/go-lang/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.27+-blue.svg?style=flat-square)](go.mod) [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg?style=flat-square)]() [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
@@ -33,6 +33,13 @@ You need Go 1.27 or newer. There are no other dependencies.
 go run ./cmd/go-lang
 ```
 
+That plays a sign-up form streaming in, line by line. Or install the
+command:
+
+```bash
+go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
+```
+
 ### Try it in 30 seconds
 
 ```bash
@@ -41,17 +48,10 @@ go run ./cmd/go-lang -demo liveboard -tools   # every built-in live tool in one 
 go run ./cmd/go-lang -demo gallery            # every terminal-library component
 ```
 
-That plays a sign-up form streaming in line by line. Or install the
-command:
-
-```bash
-go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
-```
 
 More demos:
 
 ```bash
-go run ./cmd/go-lang -demo dashboard   # KPIs, tabs, table, bar chart, slider
 go run ./cmd/go-lang -demo repos       # reactive $variables + @Filter/@Sort table
 go run ./cmd/go-lang -demo live -live https://api.github.com/users/Markgatcha/repos  # live Query over stdlib HTTP
 go run ./cmd/go-lang -once -file examples/dashboard.lang
@@ -88,7 +88,7 @@ The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
 | --- | --- | --- | --- |
 | Dependencies | Zero external dependencies (Go standard library only) | External Go modules (Bubble Tea, Lip Gloss, and others) | Node 22.12+ and pnpm; built on `@openuidev/lang-core` |
 | Conformance | 59/59 Level-1 fixtures, 12/12 Level-2 cases (`testdata/conformance/1.0`) | No conformance claim in its README | Runs upstream 1.0 fixtures through its `<Renderer>` (153 tests total, per its README) |
-| Components | 85 (80 of the 82 upstream standard) | Listed by category; no upstream-standard total stated | All 82 standard components |
+| Components | 87 (all 82 upstream standard) | Listed by category; no upstream-standard total stated | All 82 standard components |
 | Outputs | Terminal, standalone HTML (`-html`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
 | Install | `go install github.com/Markgatcha/go-lang/cmd/go-lang@latest` | `git clone` + `go build ./cmd/openui-go` | `git clone` + `pnpm install` + `pnpm dev` (packages not on npm yet) |
 
@@ -110,8 +110,8 @@ for that edit).
 | --- | --- |
 | Layout | `Stack`, `Card`, `CardHeader`, `Header`, `Modal`, `Divider`/`Separator`, `Spacer` |
 | Text | `TextContent`, `Text`, `BoldText`, `TextCallout`, `MarkDownRenderer`, `Label`, `IconText`, `Icon`, `InlineHeader`, `CodeBlock` |
-| Forms | `Form`, `FormControl`, `Input`, `TextArea`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `...Item` rows), `Chips`/`ChipItem`, `IconButton`, `OptionCards`/`OptionCard` |
-| Data | `Table`/`Col`, `BarChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `PieChart`, `SingleStackedBarChart`, `RadarChart`, `RadialChart`, `ScatterChart`/`ScatterSeries`, `Metric`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough`, `Series`/`Slice`/`Point` (chart helpers) |
+| Forms | `Form`, `FormControl`, `Input`, `TextArea`, `Select`/`SelectItem`, `Slider`, `CheckBoxGroup`, `RadioGroup`, `SwitchGroup` (+ `CheckBoxItem`/`RadioItem`/`SwitchItem` rows), `Chips`/`ChipItem`, `DatePicker`, `IconButton`, `OptionCards`/`OptionCard` |
+| Data | `Table`/`Col`, `EditableTable`, `BarChart`, `HorizontalBarChart`, `LineChart`, `AreaChart`, `PieChart`, `SingleStackedBarChart`, `RadarChart`, `RadialChart`, `ScatterChart`/`ScatterSeries`, `Metric`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough`, `Series`/`Slice`/`Point` (chart helpers) |
 | Feedback | `Callout`, `Tag`, `Skeleton` |
 | Interactive | `Button`/`Buttons`, `Tabs`/`TabItem` |
 | Media & lists | `Image`, `ImageBlock`, `ImageGallery`, `ImageText`, `ImageTextLarge` (truecolor half-block rendering for local/HTTP PNG/JPEG/GIF, alt-text fallback), `ListBlock`/`ListItem`, `Steps`/`StepsItem` |
@@ -169,14 +169,14 @@ result := parser.Finish() // root element, state, queries (host tools), errors
 | --- | --- |
 | `Parse` / `NewParser(opts...)` | One-shot or streaming parser (options: tools, initial state, on-change) |
 | `Feed` / `FeedBytes` / `Finish` / `Close` | Stream lifecycle |
-| `SetVariable` / `State` | Reactive $state |
-| `Result` / `Streaming` | Parse snapshots (root, errors, streaming flag) |
-| `Actions` | Collect @ToAssistant/@Set/... for your host |
+| `SetState` / `Session.State()` | Reactive $state; readers re-evaluate on update |
+| `Result` | Parse snapshots (root, errors, unresolved/orphans, incomplete, $state, queries) |
+| `Session` (`Click`/`Type`/`Events`) | Interactions; `@ToAssistant`/`@OpenUrl`/custom actions surface as host events |
 | `MergeStatements` | Incremental patch merging by statement name |
 | `ParseMessage` / `NewParserFromMessage` | OpenUI 1.0 stored-message protocol |
 | `SupportedComponents` / `SystemPrompt` | Library spec and prompt generation |
 | `NewRenderer(w, color, opts...)` / `RenderTo` | Terminal rendering (WithMaxLines truncates) |
-| `p.All()` | Range-over-func iterator over assignments |
+| `Object.All()` | Range-over-func iterator over object entries, in key order |
 
 ## Surfaces
 
@@ -249,7 +249,7 @@ See `CONTRIBUTING.md` before sending changes.
 - Raw-terminal interaction: arrow-key focus, typing into fields, Enter
   dispatching `@ToAssistant`/`@Set` (the `Actions` API is ready for hosts).
 - Scrolling for content taller than the terminal, and mouse support.
-- The last 2 standard components (EditableTable, DatePicker) and more built-in host tools.
+- More built-in host tools.
 - A Unity C# port of the terminal renderer (same AST; HTML export shipped).
 
 ## Links

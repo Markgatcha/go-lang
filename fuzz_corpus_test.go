@@ -18,7 +18,8 @@ type fuzzCorpusSeed struct {
 	src  string
 	// chunked feeds in 4 KiB chunks instead of byte-by-byte. Every Feed
 	// re-evaluates the program received so far, so literal byte-at-a-time
-	// feeding of the ~300 KB ten-k-line program would make this test
+	// feeding of a very large generated program (the ten-k-line
+	// program and the huge-identifier seeds below) would make this test
 	// quadratic in wall-clock time for no extra panic coverage.
 	chunked bool
 	// click and typeName name a Button/plan statement and an input
@@ -28,7 +29,7 @@ type fuzzCorpusSeed struct {
 }
 
 // TestFuzzCorpusSeeds runs each seed through Parse, byte-by-byte Feed
-// (chunked for the one very large generated program), Render,
+// (chunked for the very large generated programs), Render,
 // RenderHTML, Result.JSON, MergeStatements (and a re-parse of the merged
 // text), and a Session with click/type probes. A panic in any seed fails
 // that seed's subtest and names the seed.
@@ -187,6 +188,76 @@ func TestFuzzCorpusSeeds(t *testing.T) {
 		{name: "session-input-and-button", src: "$q = \"\"\n$n = 1\nroot = Stack([search, bump, TextContent($q), TextContent($n)])\nsearch = Input(\"search\", \"Search\", \"text\", null, $q)\nbump = Button(\"Bump\", Action([@Set($n, 5)]))\n", click: "bump", typeName: "search"},
 		{name: "session-to-assistant-button", src: "$q = \"\"\nroot = Stack([field, submit])\nfield = Input(\"q\", \"Query\", \"text\", null, $q)\nsubmit = Button(\"Go\", @ToAssistant(\"done\"))\n", click: "submit", typeName: "field"},
 		{name: "session-missing-tool-plan", src: "root = Stack([c])\nt = Mutation(\"missing_tool\", {})\nc = Button(\"C\", Action([@Run(t), @ToAssistant(\"x\")]))\n", click: "c", typeName: "c"},
+
+		// Unterminated block-comment-shaped text, line comments, and
+		// strings at EOF. (The .lang lexer has // and # line comments;
+		// /* ... shapes are division/multiply tokens to it, and must
+		// still not panic when never closed.)
+		{name: "unterminated-block-comment-open-eof", src: "root = TextContent(\"x\")\n/* never closed\nstill open at eof"},
+		{name: "unterminated-block-comment-inside-expression", src: "root = TextContent(1 /* 2\n"},
+		{name: "block-comment-star-slash-mismatches", src: "root = TextContent(\"a\")\n/**/\n/*/\n/**\nroot2 = TextContent(\"b\")\n"},
+		{name: "unterminated-line-comment-after-incomplete-call", src: "$a = Stack([TextContent(\"x\") // no closing bracket, no newline"},
+		{name: "unterminated-hash-comment-after-incomplete-call", src: "root = Stack([TextContent(\"x\") # no closing bracket, no newline"},
+		{name: "unterminated-single-quoted-string-eof", src: "root = TextContent('abc"},
+		{name: "unterminated-string-dangling-unicode-escape", src: "root = TextContent(\"abc\\u12"},
+		{name: "unterminated-string-multiline-eof", src: "root = TextContent(\"line1\nline2\nline3"},
+		{name: "unterminated-strings-in-array-eof", src: "root = Stack([TextContent(\"one\"), TextContent(\"two"},
+
+		// Deeply nested expressions in shapes the seeds above do not
+		// use: parentheses, unary operators, repeated indexing,
+		// directives, and nested component calls as arguments.
+		{name: "nested-parens-400", src: "root = TextContent(" + strings.Repeat("(", 400) + "\"x\"" + strings.Repeat(")", 400) + ")\n"},
+		{name: "nested-not-operators-300", src: "$a = " + strings.Repeat("!", 300) + "true\nroot = TextContent($a)\n"},
+		{name: "nested-parens-plus-chain-200", src: "root = TextContent(" + strings.Repeat("(", 200) + "1" + strings.Repeat(" + 1)", 200) + ")\n"},
+		{name: "nested-each-directives-60", src: "data = Query(\"x\", {}, {rows: [{kids: [{name: \"a\"}]}]})\nroot = TextContent(@Count(" + strings.Repeat("@Each(data.rows, \"r\", ", 60) + "r.name" + strings.Repeat(")", 60) + "))\n"},
+		{name: "nested-index-chains-200", src: "root = TextContent(" + strings.Repeat("[", 200) + "\"x\"" + strings.Repeat("]", 200) + strings.Repeat("[0]", 200) + ")\n"},
+		{name: "nested-ternary-parens-150", src: "root = TextContent(" + strings.Repeat("(true ? ", 150) + "\"x\"" + strings.Repeat(" : \"y\")", 150) + ")\n"},
+		{name: "nested-textcontent-calls-50", src: "root = " + strings.Repeat("TextContent(", 50) + "\"x\"" + strings.Repeat(")", 50) + "\n"},
+
+		// Malformed Query/Mutation tool calls beyond bad arg counts:
+		// non-string tools, non-object args/defaults, extra arguments,
+		// inline calls, and calls without parentheses or wrong case.
+		{name: "query-tool-nonstring-values", src: "a = Query(5, {}, {rows: [1]})\nb = Query(null, {}, {rows: [2]})\nc = Query(true, {}, {rows: [3]})\nd = Query([\"t\"], {}, {rows: [4]})\ne = Query({name: \"t\"}, {}, {rows: [5]})\nroot = Stack([TextContent(@Count(a.rows)), TextContent(@Count(d.rows))])\n"},
+		{name: "query-tool-empty-and-control-names", src: "a = Query(\"\", {}, {rows: [1]})\nb = Query(\" \\t\", {}, {rows: [2]})\nc = Query(\"a\x00b\x01c\", {}, {rows: [3]})\nroot = Stack([TextContent(@Count(a.rows)), TextContent(@Count(b.rows)), TextContent(@Count(c.rows))])\n"},
+		{name: "query-extra-arguments", src: "a = Query(\"t\", {}, {rows: [1]}, \"extra\", 42, {more: 1}, [1, 2])\nb = Mutation(\"m\", {}, {x: 1}, \"extra\", 42)\nroot = Stack([TextContent(@Count(a.rows)), TextContent(b.status)])\n"},
+		{name: "query-defaults-nonobject-shapes", src: "a = Query(\"t\", {}, [1, 2])\nb = Query(\"t\", {}, \"defaults\")\nc = Query(\"t\", {}, 42)\nd = Query(\"t\", {}, null)\ne = Query(\"t\", {}, true)\nroot = Stack([TextContent(a), TextContent(b), TextContent(c), TextContent(d), TextContent(e)])\n"},
+		{name: "query-args-nonobject-shapes", src: "a = Query(\"t\", [1, 2], {rows: [1]})\nb = Query(\"t\", \"args\", {rows: [2]})\nc = Query(\"t\", 42, {rows: [3]})\nd = Query(\"t\", null, {rows: [4]})\nroot = Stack([TextContent(@Count(a.rows)), TextContent(@Count(d.rows))])\n"},
+		{name: "query-and-mutation-inline-in-expression", src: "root = Stack([TextContent(@Count(Query(\"t\", {}, {rows: [1, 2, 3]}).rows)), TextContent(Query(\"t\", {}, \"inline\")), TextContent(Mutation(\"m\", {}).status)])\n"},
+		{name: "query-tool-from-expression", src: "$tool = \"t\"\na = Query($tool, {}, {rows: [1]})\nb = Query(\"t\" + \"x\", {}, {rows: [2]})\nc = Query(true ? \"t\" : \"u\", {}, {rows: [3]})\nd = Query(@Count(a.rows), {}, {rows: [4]})\nroot = Stack([TextContent(@Count(a.rows)), TextContent(@Count(c.rows))])\n"},
+		{name: "query-no-parens-lowercase-and-uppercase", src: "a = Query\nb = query(\"t\", {}, {rows: [1]})\nc = QUERY(\"t\", {}, {rows: [2]})\nd = Queryx(\"t\", {}, {rows: [3]})\nroot = TextContent(\"ok\")\n"},
+		{name: "mutation-wrong-value-shapes", src: "a = Mutation(5, [], null, {rows: [1]})\nb = Mutation()\nc = Mutation(\"\", {}, {})\nd = Mutation(null)\nroot = Stack([TextContent(a.status), TextContent(b.data), TextContent(c.error)])\n"},
+
+		// Control and binary-ish bytes inside strings, around
+		// programs, and between tokens. Byte lists avoid a quote or
+		// backslash where the point is one intact string literal;
+		// other seeds let those bytes land wherever they fall.
+		{name: "binary-bytes-in-string", src: "root = TextContent(\"" + string([]byte{0x00, 0x01, 0x02, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x1b, 0x1f, 0x7f, 0x80, 0x9f, 0xa0, 0xc0, 0xc3, 0x28, 0xe2, 0x82, 0xff}) + "\")\n"},
+		{name: "binary-prefix-and-suffix-around-program", src: string([]byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46}) + "root = TextContent(\"x\")\n" + string([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xde, 0xad})},
+		{name: "control-bytes-between-every-token", src: "root\x1f=\x1eStack\x1d([\x1cTextContent\x1b(\x1a\"x\"\x19)\x18])\n"},
+		{name: "ansi-escape-sequences-in-string", src: "root = TextContent(\"\x1b[31mred\x1b[0m \x1b]8;;https://example.com\x07link\x1b]8;;\x07\")\n"},
+		{name: "c1-controls-and-line-separators-in-string", src: "root = TextContent(\"\u0080\u0085\u009f\u2028\u2029\")\n"},
+		{name: "binary-bytes-in-variable-and-tool-name", src: "$a" + string([]byte{0xff, 0x80}) + "b = 1\nq = Query(\"t" + string([]byte{0x80, 0xff}) + "\", {}, {rows: [1]})\nroot = Stack([TextContent($a), TextContent(@Count(q.rows))])\n"},
+		{name: "nul-and-control-bytes-at-eof", src: "root = TextContent(\"x\")" + string([]byte{0x00, 0x01, 0x02, 0x1f, 0xff})},
+
+		// Huge identifiers (chunked feeding: byte-by-byte would be
+		// quadratic in wall-clock time for no extra panic coverage).
+		{name: "huge-identifier-5000", src: strings.Repeat("a", 5000) + " = TextContent(\"x\")\nroot = " + strings.Repeat("a", 5000) + "\n", chunked: true},
+		{name: "huge-state-variable-3000", src: "$" + strings.Repeat("s", 3000) + " = \"x\"\nroot = TextContent($" + strings.Repeat("s", 3000) + ")\n", chunked: true},
+		{name: "huge-component-name-4000", src: "root = " + strings.Repeat("Z", 4000) + "(\"x\")\n", chunked: true},
+		{name: "huge-query-tool-name-3000", src: "d = Query(\"" + strings.Repeat("t", 3000) + "\", {}, {rows: [1]})\nroot = TextContent(@Count(d.rows))\n", chunked: true},
+		{name: "huge-identifier-underscore-digits", src: strings.Repeat("var_1_", 1500) + " = 1\nroot = TextContent(" + strings.Repeat("var_1_", 1500) + ")\n", chunked: true},
+
+		// Incomplete @directives at EOF, with and without
+		// parentheses, plus lone @/$ markers and a fence cut off
+		// in the middle of its info string.
+		{name: "incomplete-at-directives-eof", src: "a = @\nb = @E\nc = @Each(\nd = @Each(data.rows,\ne = @Filter(data.rows, \"n\",\nf = @Count\ng = @Sort(\nroot = TextContent(\"ok\")\n@"},
+		{name: "incomplete-set-action-eof", src: "$n = 1\nroot = Stack([b])\nb = Button(\"B\", Action([@Set($n,"},
+		{name: "incomplete-run-action-eof", src: "t = Mutation(\"m\", {})\nroot = Stack([b])\nb = Button(\"B\", Action([@Run("},
+		{name: "incomplete-to-assistant-action-eof", src: "$q = \"\"\nroot = Stack([b])\nb = Button(\"B\", Action([@ToAssistant("},
+		{name: "lone-dollar-and-at-signs-eof", src: "root = TextContent(\"x\")\n$\n@\n$@\n@$"},
+		{name: "incomplete-filter-directive-in-root-eof", src: "data = Query(\"x\", {}, {rows: [{n: \"a\"}]})\nroot = TextContent(@Count(@Filter(data.rows, \"n\", \"==\", \"a\""},
+		{name: "directives-without-parens", src: "a = @Each\nb = @Count(\nc = @Set\nd = @Run\nroot = TextContent(\"ok\")\n"},
+		{name: "incomplete-fence-info-string-eof", src: "```lang"},
 	}
 
 	documentedCases := len(seeds)

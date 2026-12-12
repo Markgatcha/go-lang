@@ -23,7 +23,7 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 		lines := strings.Split(code, "\n")
 		return make([]string, len(lines))
 	}
-	keywords, hashComments := codeHighlightKeywords(language)
+	keywords, hashComments, rust := codeHighlightKeywords(language)
 	avail := width - 2 // "|" plus the following space
 	if avail < 1 {
 		avail = 1
@@ -38,7 +38,7 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 			segments = wrapText(cl, avail)
 		}
 		for _, segment := range segments {
-			line := r.styled("|", "38;5;81") + " " + r.highlightCodeSegment(segment, keywords, hashComments)
+			line := r.styled("|", "38;5;81") + " " + r.highlightCodeSegment(segment, keywords, hashComments, rust)
 			out = append(out, truncVis(line, width))
 		}
 	}
@@ -50,7 +50,9 @@ func (r *Renderer) highlightedCodeLines(code, language string, width int) []stri
 // strings 38;5;150, numbers 38;5;214 and comments dim "2"; anything
 // else is emitted plain. With Color disabled it returns the segment
 // unchanged, so no markup is ever introduced on the plain path.
-func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool, hashComments bool) string {
+// hashComments enables Python '#' comments and triple-quoted
+// strings; rust makes a lone '\” a lifetime, not a char literal.
+func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool, hashComments bool, rust bool) string {
 	if !r.Color {
 		return segment
 	}
@@ -81,7 +83,42 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 			break
 		}
 		// Strings and char literals: "...", '...', `...`.
+		// Tokens are consumed whole left to right, so comment
+		// markers inside strings and keywords or quotes inside
+		// comments are never re-lexed. An unterminated string
+		// runs to end of line (tokenizing is per line).
 		if c == '"' || c == '\'' || c == '`' {
+			// Rust lifetimes ('a, 'static, '_) are not char
+			// literals: a lone apostrophe that does not open a
+			// well-formed char literal is emitted plain instead
+			// of swallowing the rest of the line as a string.
+			if rust && c == '\'' && !codeHLIsRustCharLiteral(runes, i) {
+				b.WriteRune(c)
+				i++
+				continue
+			}
+			// Python triple-quoted strings ("""...""" or
+			// '''...''') on one line are consumed to the closing
+			// triple so a quote inside does not end the string
+			// early; hashComments is the Python gate. An
+			// unterminated triple runs to end of line.
+			if hashComments && c != '`' && i+2 < len(runes) && runes[i+1] == c && runes[i+2] == c {
+				end := len(runes)
+				for j := i + 3; j < len(runes); {
+					if runes[j] == '\\' {
+						j += 2
+						continue
+					}
+					if runes[j] == c && j+2 < len(runes) && runes[j+1] == c && runes[j+2] == c {
+						end = j + 3
+						break
+					}
+					j++
+				}
+				b.WriteString(r.styled(string(runes[i:end]), "38;5;150"))
+				i = end
+				continue
+			}
 			j := i + 1
 			for j < len(runes) {
 				if c != '`' && runes[j] == '\\' {
@@ -101,12 +138,44 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 			continue
 		}
 		// Numbers: decimal, hex/octal/binary/grouped forms, floats
-		// and exponents are consumed as one token.
-		if codeHLIsDigit(c) || (c == '.' && i+1 < len(runes) && codeHLIsDigit(runes[i+1])) {
+		// and exponents are consumed as one token, suffixes
+		// included (42u, 0xFF, 1_000, 3.14f64, 1e-10, 0x1p-2). A
+		// '.' only joins the token when it can be a decimal
+		// point, so "1..10" (range), "1...10" (ellipsis) and
+		// "1.foo" (member access) keep their dots outside the
+		// number; the (i == 0 || previous != '.') guard stops
+		// the second dot of "..10" from starting a ".10" float.
+		if codeHLIsDigit(c) || (c == '.' && i+1 < len(runes) && codeHLIsDigit(runes[i+1]) && (i == 0 || runes[i-1] != '.')) {
 			j := i
+			seenDot := false
 			for j < len(runes) {
 				ch := runes[j]
-				if !codeHLIsDigit(ch) && ch != '.' && ch != '_' && !codeHLIsIdentPart(ch) {
+				if ch == '.' {
+					if seenDot {
+						break
+					}
+					stop := false
+					if j+1 < len(runes) {
+						nx := runes[j+1]
+						switch {
+						case nx == '.':
+							stop = true // range / ellipsis
+						case codeHLIsDigit(nx):
+							seenDot = true
+						case (nx == 'e' || nx == 'E' || nx == 'p' || nx == 'P') && j+2 < len(runes) && (codeHLIsDigit(runes[j+2]) || runes[j+2] == '+' || runes[j+2] == '-'):
+							seenDot = true // 1.e10, 1.e-10
+						case codeHLIsIdentStart(nx):
+							stop = true // member access: 1.foo
+						default:
+							seenDot = true // trailing point: 1.
+						}
+					} else {
+						seenDot = true // trailing point at end of line
+					}
+					if stop {
+						break
+					}
+				} else if !codeHLIsDigit(ch) && ch != '_' && !codeHLIsIdentPart(ch) {
 					break
 				}
 				j++
@@ -139,6 +208,35 @@ func (r *Renderer) highlightCodeSegment(segment string, keywords map[string]bool
 	return b.String()
 }
 
+// codeHLIsRustCharLiteral reports whether runes[i] (a '\”) opens a
+// Rust char literal ('a', ' ', '\”, '\n', '\x41', '\u{1F600}')
+// rather than a lifetime ('a, 'static, '_). Lifetimes never start
+// with a backslash and have no closing quote right after their
+// single rune, so the short forms are unambiguous in practice.
+func codeHLIsRustCharLiteral(runes []rune, i int) bool {
+	if i+1 >= len(runes) {
+		return false
+	}
+	if runes[i+1] == '\\' {
+		// Escaped char literal: accept only if a closing quote
+		// appears within a plausible char-literal length.
+		for j := i + 1; j < len(runes); {
+			if runes[j] == '\\' {
+				j += 2
+				continue
+			}
+			if runes[j] == '\'' {
+				return true
+			}
+			j++
+			if j-i > 12 {
+				return false
+			}
+		}
+		return false
+	}
+	return i+2 < len(runes) && runes[i+2] == '\''
+}
 func codeHLIsDigit(c rune) bool { return c >= '0' && c <= '9' }
 
 func codeHLIsIdentStart(c rune) bool {
@@ -218,23 +316,25 @@ var codeHLKeywordsCLike = codeHLWordSet(
 )
 
 // codeHighlightKeywords selects the keyword set for a language name
-// (case-insensitive) and reports whether '#' starts a comment, which
-// only Python needs among the supported families.
-func codeHighlightKeywords(language string) (map[string]bool, bool) {
+// (case-insensitive) and reports two lexical gates used by
+// highlightCodeSegment: hashComments ('#' comments and Python
+// triple-quoted strings, only Python) and rust (a lone '\” is a
+// lifetime such as 'a or 'static, not a char literal).
+func codeHighlightKeywords(language string) (map[string]bool, bool, bool) {
 	switch lang := strings.ToLower(strings.TrimSpace(language)); {
 	case lang == "go" || lang == "golang":
-		return codeHLKeywordsGo, false
+		return codeHLKeywordsGo, false, false
 	case lang == "js" || lang == "javascript" || lang == "jsx" ||
 		lang == "ts" || lang == "typescript" || lang == "tsx":
-		return codeHLKeywordsJS, false
+		return codeHLKeywordsJS, false, false
 	case lang == "py" || lang == "python" || lang == "python3" ||
 		strings.HasPrefix(lang, "python"):
-		return codeHLKeywordsPython, true
+		return codeHLKeywordsPython, true, false
 	case lang == "rs" || lang == "rust":
-		return codeHLKeywordsRust, false
+		return codeHLKeywordsRust, false, true
 	case lang == "java":
-		return codeHLKeywordsJava, false
+		return codeHLKeywordsJava, false, false
 	default:
-		return codeHLKeywordsCLike, false
+		return codeHLKeywordsCLike, false, false
 	}
 }

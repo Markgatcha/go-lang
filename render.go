@@ -1262,23 +1262,27 @@ func visLen(s string) int {
 	n := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c == 0x1b {
-			if i+1 < len(s) && s[i+1] == 'P' {
-				// DCS (Sixel): zero width; skip to ST (ESC \).
-				i += 2
-				for i+1 < len(s) && !(s[i] == 0x1b && s[i+1] == '\\') {
-					i++
-				}
-				i++
+		if c == 0x1b && i+1 < len(s) && s[i+1] == 'P' {
+			// DCS (Sixel): zero width when complete (terminated by ST).
+			j := i + 2
+			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == 0x5c) {
+				j++
+			}
+			if j+1 < len(s) {
+				i = j + 1 // for-post i++ moves past the ST
 				continue
 			}
-			if i+1 < len(s) && s[i+1] == '[' {
-				i += 2
-				for i < len(s) && !(s[i] >= 0x40 && s[i] <= 0x7e) {
-					i++
-				}
+			// Unterminated DCS: the ESC counts as a visible rune.
+		} else if c == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
+				j++
 			}
-			continue
+			if j < len(s) {
+				i = j // complete CSI: zero width
+				continue
+			}
+			// Unterminated CSI: the ESC counts as a visible rune.
 		}
 		if c&0xc0 != 0x80 {
 			n++
@@ -1286,7 +1290,6 @@ func visLen(s string) int {
 	}
 	return n
 }
-
 func padVis(s string, width int) string {
 	if d := width - visLen(s); d > 0 {
 		return s + strings.Repeat(" ", d)
@@ -1328,26 +1331,27 @@ func truncVis(s string, width int) string {
 				j++
 			}
 			if j < len(s) {
+				// Complete CSI: zero width, copy untouched.
 				j++
+				b.WriteString(s[i:j])
+				i = j
+				continue
 			}
-			b.WriteString(s[i:j])
-			i = j
-			continue
+			// Unterminated CSI: ESC is an ordinary char below.
 		}
 		if c == 0x1b && i+1 < len(s) && s[i+1] == 'P' {
-			// DCS (Sixel): copy through untouched, zero width.
+			// DCS (Sixel): copy through untouched, zero width when
+			// terminated by ST; unterminated falls through.
 			j := i + 2
-			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == '\\') {
+			for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == 0x5c) {
 				j++
 			}
 			if j+1 < len(s) {
 				j += 2
-			} else {
-				j = len(s)
+				b.WriteString(s[i:j])
+				i = j
+				continue
 			}
-			b.WriteString(s[i:j])
-			i = j
-			continue
 		}
 		size := 1
 		switch {
@@ -1378,40 +1382,43 @@ func truncVis(s string, width int) string {
 	return b.String()
 }
 
+// wrapText word-wraps text to width visible columns. Escape
+// sequences (CSI/DCS) are zero-width atoms: never split, glued to
+// the adjacent word. An unterminated sequence counts its ESC as an
+// ordinary visible char (see visLen).
 func wrapText(text string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
 	var out []string
 	for _, para := range strings.Split(text, "\n") {
-		words := strings.Fields(para)
+		words := ansiWords(para)
 		if len(words) == 0 {
 			out = append(out, "")
 			continue
 		}
 		line := ""
-		lineRunes := 0
+		lineVis := 0
 		for _, w := range words {
-			wr := []rune(w)
-			for len(wr) > width {
+			wv := visLen(w)
+			for wv > width {
 				if line != "" {
 					out = append(out, line)
 					line = ""
-					lineRunes = 0
+					lineVis = 0
 				}
-				out = append(out, string(wr[:width]))
-				wr = wr[width:]
+				head, tail := splitVis(w, width)
+				out = append(out, head)
+				w, wv = tail, visLen(tail)
 			}
 			if line == "" {
-				line = string(wr)
-				lineRunes = len(wr)
-			} else if lineRunes+1+len(wr) <= width {
-				line += " " + string(wr)
-				lineRunes += 1 + len(wr)
+				line, lineVis = w, wv
+			} else if lineVis+1+wv <= width {
+				line += " " + w
+				lineVis += 1 + wv
 			} else {
 				out = append(out, line)
-				line = string(wr)
-				lineRunes = len(wr)
+				line, lineVis = w, wv
 			}
 		}
 		if line != "" {
@@ -1422,6 +1429,107 @@ func wrapText(text string, width int) []string {
 		return []string{""}
 	}
 	return out
+}
+
+// ansiWords splits s on spaces/tabs outside escape sequences;
+// zero-width sequences glue to the adjacent word.
+func ansiWords(s string) []string {
+	var words []string
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			words = append(words, cur)
+			cur = ""
+		}
+	}
+	for i := 0; i < len(s); {
+		if n := ansiSeqLen(s, i); n > 0 {
+			cur += s[i : i+n]
+			i += n
+			continue
+		}
+		c := s[i]
+		if c == ' ' || c == '\t' {
+			flush()
+			i++
+			continue
+		}
+		size := 1
+		switch {
+		case c >= 0xf0:
+			size = 4
+		case c >= 0xe0:
+			size = 3
+		case c >= 0xc0:
+			size = 2
+		}
+		if i+size > len(s) {
+			size = len(s) - i
+		}
+		cur += s[i : i+size]
+		i += size
+	}
+	flush()
+	return words
+}
+
+// splitVis splits s after width visible columns; escape sequences
+// are never cut. Zero-width sequences just past the cut stay with
+// the head.
+func splitVis(s string, width int) (string, string) {
+	vis := 0
+	for i := 0; i < len(s); {
+		if n := ansiSeqLen(s, i); n > 0 {
+			i += n
+			continue
+		}
+		if vis == width {
+			return s[:i], s[i:]
+		}
+		size := 1
+		switch c := s[i]; {
+		case c >= 0xf0:
+			size = 4
+		case c >= 0xe0:
+			size = 3
+		case c >= 0xc0:
+			size = 2
+		}
+		if i+size > len(s) {
+			size = len(s) - i
+		}
+		i += size
+		vis++
+	}
+	return s, ""
+}
+
+// ansiSeqLen returns the byte length of the complete escape
+// sequence at s[i] (CSI or DCS), or 0 if there is none, including
+// an unterminated sequence.
+func ansiSeqLen(s string, i int) int {
+	if s[i] != 0x1b || i+1 >= len(s) {
+		return 0
+	}
+	switch s[i+1] {
+	case '[':
+		j := i + 2
+		for j < len(s) && !(s[j] >= 0x40 && s[j] <= 0x7e) {
+			j++
+		}
+		if j < len(s) {
+			return j + 1 - i
+		}
+	case 'P':
+		j := i + 2
+		for j+1 < len(s) && !(s[j] == 0x1b && s[j+1] == 0x5c) {
+			j++
+		}
+		if j+1 < len(s) {
+			return j + 2 - i
+		}
+	}
+	return 0
 }
 
 // FocusInfo describes one focusable element for keyboard/tour hosts.

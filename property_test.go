@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	golang "github.com/Markgatcha/go-lang"
 )
@@ -315,6 +316,504 @@ func FuzzModelPrograms(f *testing.F) {
 			t.Fatalf("seed=%d invariant=%q program:\n%s", seed, label, src)
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------
+// w07 properties: table2 / markdown2 width, panic-freedom, and output
+// hygiene. Same discipline as the tear harness above: deterministic
+// seeded generators (the seed is the replay token), 800 seeds, and
+// failures shrink before reporting. tableLines2 (table2.go) is
+// dispatched for "Table" and markdownLines2 (markdown2.go) via
+// markdownLines for "MarkDownRenderer"; both are exercised through
+// the public Renderer/RenderString surface using visWidth above as
+// the ANSI-aware visible-width oracle.
+//
+//	(a) rendered table2 tables never exceed the requested width
+//	(b) markdown2 rendering never panics and lines stay in width
+//	(c) no line grows invalid UTF-8, U+FFFD, or "%!" format errors
+//	    (the last two only count when the input lacked the marker)
+//
+// NewRenderer clamps width <= 0 to 72 and width < 8 to 8 (render.go),
+// so requests below 8 are judged against that effective width.
+// ---------------------------------------------------------------------------
+
+func propEffWidth(w int) int {
+	if w <= 0 {
+		return 72
+	}
+	if w < 8 {
+		return 8
+	}
+	return w
+}
+
+var propWidths = []int{8, 12, 20, 40, 72}
+
+func propKind(label string) string {
+	kind := label
+	if i := strings.Index(kind, " "); i >= 0 {
+		kind = kind[:i]
+	}
+	return strings.TrimSuffix(kind, ":")
+}
+
+func propPick(r *rand.Rand, xs []string) string { return xs[r.Intn(len(xs))] }
+
+// propCleanLabel implements oracle (c) for one rendered output.
+func propCleanLabel(out, inputs string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if !utf8.ValidString(line) {
+			return fmt.Sprintf("utf8 invalid line=%q", line)
+		}
+		if !strings.Contains(inputs, "%!") && strings.Contains(line, "%!") {
+			return fmt.Sprintf("format growth line=%q", line)
+		}
+		if !strings.Contains(inputs, "\ufffd") && strings.Contains(line, "\ufffd") {
+			return fmt.Sprintf("utf8-replacement growth line=%q", line)
+		}
+	}
+	return ""
+}
+
+// --- (a) table2 --------------------------------------------------------
+
+type propT2Col struct {
+	label    string
+	typ      string
+	omitData bool
+	nilCol   bool
+	cells    []any
+}
+
+type propT2Spec struct {
+	cols []propT2Col
+}
+
+var propT2Texts = []string{
+	"", "x", "hi", "hello world", "a very long description spanning columns",
+	strings.Repeat("longword", 8), strings.Repeat("x", 70),
+	"line1\nline2 longer", "trailing\n", "\nleading break",
+	"a\tb\tc", "   padded   ", "a | b | c",
+	"%v %d %s %%", "%!x literal marker",
+	"caf\u00e9 \u65e5\u672c\u8a9e \U0001F600", "e\u0301 combining",
+	"\x1b[31mred text here\x1b[0m",
+	"-42", "00123", "true",
+}
+
+func propT2Gen(seed int64) propT2Spec {
+	r := rand.New(rand.NewSource(seed*1000003 + 17))
+	spec := propT2Spec{}
+	for i, ncols := 0, r.Intn(7); i < ncols; i++ {
+		col := propT2Col{
+			label:    propPick(r, propT2Texts),
+			typ:      propPick(r, []string{"", "", "number", "Number", "text"}),
+			omitData: r.Intn(12) == 0,
+			nilCol:   r.Intn(24) == 0,
+		}
+		for j, ncells := 0, r.Intn(5); j < ncells; j++ {
+			switch r.Intn(10) {
+			case 0:
+				col.cells = append(col.cells, nil)
+			case 1:
+				col.cells = append(col.cells, float64(r.Intn(2000)-1000))
+			case 2:
+				col.cells = append(col.cells, r.Intn(100))
+			case 3:
+				col.cells = append(col.cells, r.Intn(2) == 0)
+			default:
+				col.cells = append(col.cells, propPick(r, propT2Texts))
+			}
+		}
+		spec.cols = append(spec.cols, col)
+	}
+	return spec
+}
+
+func propT2Element(spec propT2Spec) *golang.Element {
+	props := golang.NewObject()
+	list := make([]any, 0, len(spec.cols))
+	for _, c := range spec.cols {
+		if c.nilCol {
+			list = append(list, nil)
+			continue
+		}
+		cp := golang.NewObject()
+		cp.Set("label", c.label)
+		if c.typ != "" {
+			cp.Set("type", c.typ)
+		}
+		if !c.omitData {
+			cells := make([]any, len(c.cells))
+			copy(cells, c.cells)
+			cp.Set("data", cells)
+		}
+		list = append(list, &golang.Element{Type: "Col", Props: cp})
+	}
+	props.Set("columns", list)
+	return &golang.Element{Type: "Table", Props: props}
+}
+
+func propT2Inputs(spec propT2Spec) string {
+	var b strings.Builder
+	for _, c := range spec.cols {
+		b.WriteString(c.label)
+		b.WriteByte('\n')
+		for _, cell := range c.cells {
+			if s, ok := cell.(string); ok {
+				b.WriteString(s)
+				b.WriteByte('\n')
+			}
+		}
+	}
+	return b.String()
+}
+
+func propT2Check(spec propT2Spec) (label string) {
+	defer func() {
+		if r := recover(); r != nil {
+			label = fmt.Sprintf("panic: %v", r)
+		}
+	}()
+	for _, w := range propWidths {
+		for _, color := range []bool{false, true} {
+			out := golang.NewRenderer(w, color).RenderString(propT2Element(spec))
+			for _, line := range strings.Split(out, "\n") {
+				if vw := visWidth(line); vw > propEffWidth(w) {
+					return fmt.Sprintf("width w=%d color=%v vis=%d line=%q", w, color, vw, line)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func propT2CleanCheck(spec propT2Spec) (label string) {
+	defer func() {
+		if r := recover(); r != nil {
+			label = fmt.Sprintf("panic: %v", r)
+		}
+	}()
+	inputs := propT2Inputs(spec)
+	for _, w := range propWidths {
+		for _, color := range []bool{false, true} {
+			out := golang.NewRenderer(w, color).RenderString(propT2Element(spec))
+			if l := propCleanLabel(out, inputs); l != "" {
+				return fmt.Sprintf("%s w=%d color=%v", l, w, color)
+			}
+		}
+	}
+	return ""
+}
+
+func propT2Clone(spec propT2Spec) propT2Spec {
+	out := propT2Spec{cols: make([]propT2Col, len(spec.cols))}
+	for i, c := range spec.cols {
+		nc := c
+		if c.cells != nil {
+			nc.cells = make([]any, len(c.cells))
+			copy(nc.cells, c.cells)
+		}
+		out.cols[i] = nc
+	}
+	return out
+}
+
+func propT2Shorter(s string) []string {
+	if s == "" {
+		return nil
+	}
+	runes := []rune(s)
+	out := []string{""}
+	if len(runes) > 2 {
+		out = append(out, string(runes[:len(runes)/2]))
+	}
+	if len(runes) > 1 {
+		out = append(out, string(runes[:len(runes)-1]))
+	}
+	return out
+}
+
+func propT2Shrink(spec propT2Spec, kind string, check func(propT2Spec) string) propT2Spec {
+	fails := func(s propT2Spec) bool {
+		l := check(s)
+		return l != "" && propKind(l) == kind
+	}
+	for iter := 0; iter < 500; iter++ {
+		changed := false
+		for i := range spec.cols {
+			cand := propT2Clone(spec)
+			cand.cols = append(cand.cols[:i:i], cand.cols[i+1:]...)
+			if fails(cand) {
+				spec = cand
+				changed = true
+				break
+			}
+		}
+		if changed {
+			continue
+		}
+	cells:
+		for i := range spec.cols {
+			for j := range spec.cols[i].cells {
+				cand := propT2Clone(spec)
+				cand.cols[i].cells = append(cand.cols[i].cells[:j:j], cand.cols[i].cells[j+1:]...)
+				if fails(cand) {
+					spec = cand
+					changed = true
+					break cells
+				}
+			}
+			for _, short := range propT2Shorter(spec.cols[i].label) {
+				cand := propT2Clone(spec)
+				cand.cols[i].label = short
+				if fails(cand) {
+					spec = cand
+					changed = true
+					break cells
+				}
+			}
+			for j, cell := range spec.cols[i].cells {
+				s, ok := cell.(string)
+				if !ok {
+					continue
+				}
+				for _, short := range propT2Shorter(s) {
+					cand := propT2Clone(spec)
+					cand.cols[i].cells[j] = short
+					if fails(cand) {
+						spec = cand
+						changed = true
+						break cells
+					}
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return spec
+}
+
+// --- (b) markdown2 -----------------------------------------------------
+
+var propMD2Words = []string{
+	"alpha", "beta", "word", "x", "42", "%v", "%d", "%%s", "a|b", "[x]", "(y)",
+	"caf\u00e9", "\u65e5\u672c\u8a9e", "\U0001F600", "e\u0301",
+	strings.Repeat("longword", 6), strings.Repeat("z", 50), "tab\tword",
+}
+
+func propMD2Inline(r *rand.Rand) string {
+	parts := make([]string, 0, 6)
+	for i, n := 0, 1+r.Intn(6); i < n; i++ {
+		w := propPick(r, propMD2Words)
+		switch r.Intn(9) {
+		case 0:
+			w = "**" + w + "**"
+		case 1:
+			w = "*" + w + "*"
+		case 2:
+			w = "`" + w + "`"
+		case 3:
+			w = "[" + w + "](https://example.com/" + w + ")"
+		case 4:
+			w = "**" + w
+		case 5:
+			w = "[" + w + "]("
+		case 6:
+			w = "__" + w + "__"
+		case 7:
+			w = "\\*" + w
+		}
+		parts = append(parts, w)
+	}
+	return strings.Join(parts, " ")
+}
+
+func propMD2Gen(seed int64) (string, bool) {
+	r := rand.New(rand.NewSource(seed*1000003 + 99))
+	useText := r.Intn(4) == 0
+	var lines []string
+	for i, nlines := 0, 1+r.Intn(9); i < nlines; i++ {
+		var line string
+		switch r.Intn(12) {
+		case 0:
+			line = strings.Repeat("#", r.Intn(9)) + " " + propMD2Inline(r)
+			if r.Intn(3) == 0 {
+				line = strings.Repeat("#", r.Intn(9))
+			}
+		case 1, 2:
+			line = propMD2Inline(r)
+			if r.Intn(3) == 0 {
+				line += " " + strings.Repeat("longword", 4+r.Intn(6))
+			}
+		case 3:
+			line = propPick(r, []string{"- ", "* ", "+ ", "\u2022 "}) + propMD2Inline(r)
+		case 4:
+			line = fmt.Sprintf("%d. %s", r.Intn(100), propMD2Inline(r))
+		case 5:
+			line = strings.Repeat(" ", 2*r.Intn(4)) + propPick(r, []string{"- ", "1. "}) + propMD2Inline(r)
+		case 6:
+			line = strings.Repeat(">", 1+r.Intn(3)) + " " + propMD2Inline(r)
+		case 7:
+			line = propPick(r, []string{"---", "***", "___", "- - -", "  ---  ", "*** " + propMD2Inline(r)})
+		case 8:
+			lines = append(lines, propPick(r, []string{"```", "```go", "~~~", "````", "```rust extra"}))
+			if r.Intn(2) == 0 {
+				lines = append(lines, propMD2Inline(r))
+			}
+			if r.Intn(2) == 0 {
+				lines = append(lines, propPick(r, []string{"```", "~~~"}))
+			}
+			continue
+		case 9:
+			lines = append(lines, "| "+propMD2Inline(r)+" | "+propMD2Inline(r)+" |")
+			lines = append(lines, propPick(r, []string{"|---|---|", "|:--|--:|", "| - | - |", "|---|"}))
+			for k := 0; k < r.Intn(3); k++ {
+				lines = append(lines, "| "+propMD2Inline(r)+" | "+propMD2Inline(r)+" |")
+			}
+			continue
+		case 10:
+			line = propPick(r, []string{"", "   ", "\t"})
+		default:
+			line = strings.Repeat("word ", 3+r.Intn(8)) + propMD2Inline(r)
+		}
+		if r.Intn(8) == 0 {
+			line += "\r"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n"), useText
+}
+
+func propMD2Element(md string, useText bool) *golang.Element {
+	props := golang.NewObject()
+	if useText {
+		props.Set("text", md)
+	} else {
+		props.Set("textMarkdown", md)
+	}
+	return &golang.Element{Type: "MarkDownRenderer", Props: props}
+}
+
+func propMD2Check(md string, useText bool) (label string) {
+	defer func() {
+		if r := recover(); r != nil {
+			label = fmt.Sprintf("panic: %v", r)
+		}
+	}()
+	for _, w := range propWidths {
+		for _, color := range []bool{false, true} {
+			out := golang.NewRenderer(w, color).RenderString(propMD2Element(md, useText))
+			for _, line := range strings.Split(out, "\n") {
+				if vw := visWidth(line); vw > propEffWidth(w) {
+					return fmt.Sprintf("width w=%d color=%v vis=%d line=%q", w, color, vw, line)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func propMD2CleanCheck(md string, useText bool) (label string) {
+	defer func() {
+		if r := recover(); r != nil {
+			label = fmt.Sprintf("panic: %v", r)
+		}
+	}()
+	for _, w := range propWidths {
+		for _, color := range []bool{false, true} {
+			out := golang.NewRenderer(w, color).RenderString(propMD2Element(md, useText))
+			if l := propCleanLabel(out, md); l != "" {
+				return fmt.Sprintf("%s w=%d color=%v", l, w, color)
+			}
+		}
+	}
+	return ""
+}
+
+func propMD2Shrink(md string, useText bool, kind string, check func(string, bool) string) string {
+	fails := func(s string) bool {
+		l := check(s, useText)
+		return l != "" && propKind(l) == kind
+	}
+	dropLines := func(lines []string) []string {
+		for {
+			changed := false
+			for i := 0; i < len(lines); i++ {
+				cand := append(append([]string{}, lines[:i]...), lines[i+1:]...)
+				if fails(strings.Join(cand, "\n")) {
+					lines = cand
+					changed = true
+					i--
+				}
+			}
+			if !changed {
+				return lines
+			}
+		}
+	}
+	lines := dropLines(strings.Split(md, "\n"))
+	for i := range lines {
+		for {
+			runes := []rune(lines[i])
+			if len(runes) == 0 {
+				break
+			}
+			cand := append([]string{}, lines...)
+			cand[i] = string(runes[:len(runes)-1])
+			if !fails(strings.Join(cand, "\n")) {
+				break
+			}
+			lines = cand
+		}
+		if lines[i] != "" {
+			cand := append([]string{}, lines...)
+			cand[i] = ""
+			if fails(strings.Join(cand, "\n")) {
+				lines = cand
+			}
+		}
+	}
+	lines = dropLines(lines)
+	return strings.Join(lines, "\n")
+}
+
+// --- tests -------------------------------------------------------------
+
+func TestPropertyTable2Width(t *testing.T) {
+	for seed := int64(1); seed <= 800; seed++ {
+		spec := propT2Gen(seed)
+		if label := propT2Check(spec); label != "" {
+			shrunk := propT2Shrink(spec, propKind(label), propT2Check)
+			t.Fatalf("seed=%d invariant=%q\ninput spec=%+v\nshrunk spec=%+v\nshrunk check=%q", seed, label, spec, shrunk, propT2Check(shrunk))
+		}
+	}
+}
+
+func TestPropertyMarkdown2NoPanicWidth(t *testing.T) {
+	for seed := int64(1); seed <= 800; seed++ {
+		md, useText := propMD2Gen(seed)
+		if label := propMD2Check(md, useText); label != "" {
+			shrunk := propMD2Shrink(md, useText, propKind(label), propMD2Check)
+			t.Fatalf("seed=%d invariant=%q useText=%v\ninput=%q\nshrunk=%q\nshrunk check=%q", seed, label, useText, md, shrunk, propMD2Check(shrunk, useText))
+		}
+	}
+}
+
+func TestPropertyNoInvalidUTF8OrFormatGrowth(t *testing.T) {
+	for seed := int64(1); seed <= 800; seed++ {
+		spec := propT2Gen(seed)
+		if label := propT2CleanCheck(spec); label != "" {
+			shrunk := propT2Shrink(spec, propKind(label), propT2CleanCheck)
+			t.Fatalf("seed=%d invariant=%q\ninput spec=%+v\nshrunk spec=%+v\nshrunk check=%q", seed, label, spec, shrunk, propT2CleanCheck(shrunk))
+		}
+		md, useText := propMD2Gen(seed)
+		if label := propMD2CleanCheck(md, useText); label != "" {
+			shrunk := propMD2Shrink(md, useText, propKind(label), propMD2CleanCheck)
+			t.Fatalf("seed=%d invariant=%q useText=%v\ninput=%q\nshrunk=%q\nshrunk check=%q", seed, label, useText, md, shrunk, propMD2CleanCheck(shrunk, useText))
+		}
+	}
 }
 
 var _ = fnv.New64a

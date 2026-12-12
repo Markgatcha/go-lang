@@ -402,6 +402,26 @@ func cxNorm(v, maxV float64) float64 {
 	return cxClamp(v/maxV, 0, 1)
 }
 
+// cxFrac normalizes v into [0,1] over [lo,hi] for scatter axes. Unlike
+// the naive ratio it stays finite where that ratio does not: a zero
+// range (identical huge values, where lo-1/hi+1 are no-ops) centers
+// the point instead of dividing by zero, and a range that overflows
+// to +Inf (lo=-1e308, hi=+1e308) is halved first so the extremes and
+// center do not collapse onto one edge or vanish.
+func cxFrac(v, lo, hi float64) float64 {
+	if hi <= lo {
+		return 0.5
+	}
+	f := (v - lo) / (hi - lo)
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		f = (v*0.5 - lo*0.5) / (hi*0.5 - lo*0.5)
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0.5
+	}
+	return cxClamp(f, 0, 1)
+}
+
 // --- RadarChart ---
 
 // radarChartLines renders RadarChart(labels, series) as a labeled spoke
@@ -576,13 +596,19 @@ func (r *Renderer) radialChartLines(e *Element, width int) []string {
 		axes = len(values)
 	}
 	maxV := 0.0
-	totalPos := 0.0
 	for _, v := range values {
-		if f, ok := cxNumber(v); ok && f > 0 {
-			if f > maxV {
-				maxV = f
+		if f, ok := cxNumber(v); ok && f > maxV {
+			maxV = f
+		}
+	}
+	// Sum positives scaled by maxV: an unscaled sum of two huge values
+	// overflows to +Inf and would report every percentage as 0%.
+	totalPos := 0.0
+	if maxV > 0 {
+		for _, v := range values {
+			if f, ok := cxNumber(v); ok && f > 0 {
+				totalPos += f / maxV
 			}
-			totalPos += f
 		}
 	}
 	labelFor := func(i int) string {
@@ -639,7 +665,7 @@ func (r *Renderer) radialChartLines(e *Element, width int) []string {
 		num := cxFmtNum(v)
 		pct := ""
 		if totalPos > 0 {
-			p := int(math.Round(100 * cxClamp(v, 0, math.MaxFloat64) / totalPos))
+			p := int(math.Round(100 * (cxClamp(v, 0, math.MaxFloat64) / maxV) / totalPos))
 			pct = fmt.Sprintf(" (%d%%)", p)
 		}
 		barArea := w - labelW - 1 - 1 - len(num) - len(pct)
@@ -950,8 +976,8 @@ func (r *Renderer) scatterChartLines(e *Element, width int) []string {
 	}
 	for si, ds := range datasets {
 		for _, pt := range ds.points {
-			dx := int(math.Round((pt.x - minX) / (maxX - minX) * float64(dotCols-1)))
-			dy := dotRows - 1 - int(math.Round((pt.y-minY)/(maxY-minY)*float64(dotRows-1)))
+			dx := int(math.Round(cxFrac(pt.x, minX, maxX) * float64(dotCols-1)))
+			dy := dotRows - 1 - int(math.Round(cxFrac(pt.y, minY, maxY)*float64(dotRows-1)))
 			cxMarkDot(grids[si], float64(dx), float64(dy))
 		}
 	}

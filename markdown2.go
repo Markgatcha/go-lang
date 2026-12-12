@@ -14,7 +14,9 @@ import (
 //     `code` ("38;5;81") and [text](url) links (text underlined
 //     "4"; the URL is appended dimmed when it differs from the text)
 //   - unordered lists (-, *, +, bullet) and ordered lists
-//     (numbers preserved), nested by two spaces per level
+//     (numbers preserved), nested by two spaces per level;
+//     continuation lines (indented, lazy, or a loose item's later
+//     indented paragraph) wrap under the item's marker
 //   - blockquotes (>), rendered with a dim bar
 //   - fenced code blocks (``` or ~~~), dimmed and otherwise verbatim;
 //     the fence line, including its language, is kept dimmed
@@ -27,10 +29,9 @@ import (
 // Inline markup is tokenized into styled segments first and wrapping
 // walks those segments by visible (plain-text) width, splitting words
 // by rune only. ANSI escapes are applied to finished words, so a
-// wrap can never split an escape sequence. Setext headings, reference
-// links, HTML, nested emphasis of the same marker, and list-item
-// continuation lines are outside this subset; unmatched markers are
-// left as literal text.
+// wrap can never split an escape sequence. Setext headings,
+// reference links and HTML are outside this subset; unmatched
+// markers are left as literal text.
 //
 // To adopt it, point the MarkDownRenderer dispatch (render.go) at
 // markdownLines2, or replace the body of markdownLines with a call
@@ -117,7 +118,37 @@ func (r *Renderer) markdownLines2(e *Element, width int) []string {
 			continue
 		}
 		if prefix, cont, content, ok := md2ListItem(raw); ok {
-			out = append(out, r.md2Wrap(md2TokenizeInline(content, ""), width, prefix, cont)...)
+			// Gather continuation lines: immediate non-blank lines
+			// that do not start a new block (lazy or indented) belong
+			// to this item's paragraph and wrap under its marker.
+			parts := []string{content}
+			j := i + 1
+			for j < len(rawLines) && strings.TrimSpace(rawLines[j]) != "" && !md2StartsBlock(rawLines, j) {
+				parts = append(parts, strings.TrimSpace(rawLines[j]))
+				j++
+			}
+			out = append(out, r.md2Wrap(md2TokenizeInline(strings.Join(parts, " "), ""), width, prefix, cont)...)
+			i = j - 1
+			// Loose items: an indented paragraph after blank line(s)
+			// continues this item, set off by a blank line.
+			for {
+				k := i + 1
+				for k < len(rawLines) && strings.TrimSpace(rawLines[k]) == "" {
+					k++
+				}
+				if k == i+1 || k >= len(rawLines) || md2IndentCols(rawLines[k]) < 2 || md2StartsBlock(rawLines, k) {
+					break
+				}
+				out = append(out, "")
+				para := []string{strings.TrimSpace(rawLines[k])}
+				k++
+				for k < len(rawLines) && strings.TrimSpace(rawLines[k]) != "" && !md2StartsBlock(rawLines, k) {
+					para = append(para, strings.TrimSpace(rawLines[k]))
+					k++
+				}
+				out = append(out, r.md2Wrap(md2TokenizeInline(strings.Join(para, " "), ""), width, cont, cont)...)
+				i = k - 1
+			}
 			continue
 		}
 		// Paragraph: gather soft-wrapped lines until a blank line or
@@ -192,10 +223,13 @@ func md2ATXHeading(raw string) (level int, content string, ok bool) {
 		return 0, "", false
 	}
 	content = strings.TrimSpace(rest)
-	if idx := strings.LastIndex(content, " #"); idx >= 0 && strings.Trim(content[idx+1:], "#") == "" {
-		content = strings.TrimSpace(content[:idx])
-	} else if strings.Trim(content, "#") == "" {
-		content = ""
+	// Strip a closing run of '#'s only when it is the whole content
+	// or is preceded by a space or tab (so "C#" keeps its '#').
+	if run := len(content) - len(strings.TrimRight(content, "#")); run > 0 {
+		start := len(content) - run
+		if start == 0 || content[start-1] == ' ' || content[start-1] == '\t' {
+			content = strings.TrimSpace(content[:start])
+		}
 	}
 	return n, content, true
 }
@@ -285,6 +319,20 @@ func md2ListItem(raw string) (prefix, cont, content string, ok bool) {
 		}
 	}
 	return "", "", "", false
+}
+
+// md2IndentCols counts leading indentation columns, a tab
+// counting as two.
+func md2IndentCols(raw string) int {
+	cols := 0
+	for i := 0; i < len(raw) && (raw[i] == ' ' || raw[i] == '\t'); i++ {
+		if raw[i] == '\t' {
+			cols += 2
+		} else {
+			cols++
+		}
+	}
+	return cols
 }
 
 // md2StartsBlock reports whether lines[i] begins a non-paragraph
@@ -382,17 +430,34 @@ func md2TokenizeInline(s, base string) []md2Seg {
 			for i+n < len(s) && s[i+n] == '`' {
 				n++
 			}
-			marker := strings.Repeat("`", n)
-			if idx := strings.Index(s[i+n:], marker); idx >= 0 {
+			// Find a closing run of exactly n backticks; a longer or
+			// shorter run cannot close this span.
+			closeIdx := -1
+			for q := i + n; q < len(s); {
+				if s[q] != '`' {
+					q++
+					continue
+				}
+				r := q
+				for r < len(s) && s[r] == '`' {
+					r++
+				}
+				if r-q == n {
+					closeIdx = q
+					break
+				}
+				q = r
+			}
+			if closeIdx >= 0 {
 				flush()
-				content := s[i+n : i+n+idx]
+				content := s[i+n : closeIdx]
 				if len(content) >= 2 && content[0] == ' ' && content[len(content)-1] == ' ' && strings.TrimSpace(content) != "" {
 					content = content[1 : len(content)-1]
 				}
 				segs = append(segs, md2Seg{text: content, code: md2JoinCodes(base, "38;5;81")})
-				i += n + idx + n
+				i = closeIdx + n
 			} else {
-				buf.WriteString(marker)
+				buf.WriteString(strings.Repeat("`", n))
 				i += n
 			}
 		case c == '[':
@@ -428,33 +493,152 @@ func md2TokenizeInline(s, base string) []md2Seg {
 	return segs
 }
 
-// md2ParseLink parses "[text](url)" starting at s[i] == '['. An
-// optional link title after the URL is dropped, as is an
-// angle-bracketed URL's brackets.
+// md2ParseLink parses "[text](url)" starting at s[i] == '['. The
+// closing bracket is matched by nesting depth, so text may contain
+// balanced brackets ("[a [b] c](url)"); escaped brackets do not
+// count. An optional link title after the URL is dropped.
 func md2ParseLink(s string, i int) (text, url string, end int, ok bool) {
-	closeIdx := strings.Index(s[i+1:], "]")
-	if closeIdx < 0 {
+	depth := 0
+	closeBracket := -1
+	for q := i + 1; q < len(s); q++ {
+		switch s[q] {
+		case '\\':
+			q++
+		case '[':
+			depth++
+		case ']':
+			if depth == 0 {
+				closeBracket = q
+			} else {
+				depth--
+			}
+		}
+		if closeBracket >= 0 {
+			break
+		}
+	}
+	if closeBracket < 0 || closeBracket+1 >= len(s) || s[closeBracket+1] != '(' {
 		return "", "", 0, false
 	}
-	closeBracket := i + 1 + closeIdx
-	if closeBracket+1 >= len(s) || s[closeBracket+1] != '(' {
+	url, end, ok = md2ParseLinkDest(s, closeBracket+2)
+	if !ok {
 		return "", "", 0, false
 	}
-	endParen := strings.Index(s[closeBracket+2:], ")")
-	if endParen < 0 {
-		return "", "", 0, false
+	return s[i+1 : closeBracket], url, end, true
+}
+
+// md2ParseLinkDest parses a link destination and an optional title
+// starting just after '(' and returns the URL and the index just
+// past the closing ')'. Destinations may be angle-bracketed
+// (spaces and parens allowed inside) or bare with balanced parens.
+// A title in double quotes, single quotes, or parens, following
+// whitespace after the destination, is consumed and dropped.
+func md2ParseLinkDest(s string, i int) (string, int, bool) {
+	skipWS := func(q int) int {
+		for q < len(s) && (s[q] == ' ' || s[q] == '\t' || s[q] == '\n') {
+			q++
+		}
+		return q
 	}
-	url = strings.TrimSpace(s[closeBracket+2 : closeBracket+2+endParen])
-	if idx := strings.IndexAny(url, " \t"); idx >= 0 {
-		url = url[:idx]
+	p := skipWS(i)
+	url := ""
+	if p < len(s) && s[p] == '<' {
+		start := p + 1
+		q := start
+		for q < len(s) && s[q] != '>' && s[q] != '\n' {
+			if s[q] == '\\' && q+1 < len(s) {
+				q++
+			}
+			q++
+		}
+		if q >= len(s) || s[q] != '>' {
+			return "", 0, false
+		}
+		url = md2UnescapePunct(s[start:q])
+		p = skipWS(q + 1)
+	} else if p < len(s) && s[p] != ')' && s[p] != '"' && s[p] != '\'' {
+		start := p
+		depth := 0
+		for p < len(s) {
+			c := s[p]
+			if c == '\\' && p+1 < len(s) {
+				p += 2
+				continue
+			}
+			if c == ' ' || c == '\t' || c == '\n' || c < 0x20 {
+				break
+			}
+			if c == '(' {
+				depth++
+			}
+			if c == ')' {
+				if depth == 0 {
+					break
+				}
+				depth--
+			}
+			p++
+		}
+		url = md2UnescapePunct(s[start:p])
+		p = skipWS(p)
 	}
-	url = strings.Trim(url, "<>")
-	return s[i+1 : closeBracket], url, closeBracket + 2 + endParen + 1, true
+	// Optional title, dropped.
+	if p < len(s) && (s[p] == '"' || s[p] == '\'') {
+		q := p + 1
+		for q < len(s) && s[q] != s[p] {
+			if s[q] == '\\' && q+1 < len(s) {
+				q++
+			}
+			q++
+		}
+		if q >= len(s) {
+			return "", 0, false
+		}
+		p = skipWS(q + 1)
+	} else if p < len(s) && s[p] == '(' && p > 0 && (s[p-1] == ' ' || s[p-1] == '\t' || s[p-1] == '\n') {
+		q := p + 1
+		for q < len(s) && s[q] != ')' {
+			if s[q] == '\\' && q+1 < len(s) {
+				q++
+			}
+			q++
+		}
+		if q >= len(s) {
+			return "", 0, false
+		}
+		p = skipWS(q + 1)
+	}
+	if p >= len(s) || s[p] != ')' {
+		return "", 0, false
+	}
+	return url, p + 1, true
+}
+
+// md2UnescapePunct resolves backslash escapes of punctuation in a
+// link destination; other backslashes are kept.
+func md2UnescapePunct(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) && md2IsEscapable(s[i+1]) {
+			i++
+			b.WriteByte(s[i])
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // md2ParseEmphasis parses an emphasis opener at s[i]: a run of one
 // (italic), two (bold), or three (bold+italic) '*' or '_'. Runs of
 // '_' may not open or close inside a word, so snake_case survives.
+// Nested emphasis of the other kind is handled by scanning for a
+// closing run that first satisfies any inner openers: in
+// "**bold *italic***" the final run of three closes the inner
+// italic with one marker and the outer bold with two.
 func md2ParseEmphasis(s string, i int) (inner string, end int, code string, ok bool) {
 	ch := s[i]
 	if ch == '_' && i > 0 {
@@ -470,7 +654,6 @@ func md2ParseEmphasis(s string, i int) (inner string, end int, code string, ok b
 	if run > 3 {
 		run = 3
 	}
-	marker := strings.Repeat(string(ch), run)
 	switch run {
 	case 3:
 		code = "1;3"
@@ -480,6 +663,13 @@ func md2ParseEmphasis(s string, i int) (inner string, end int, code string, ok b
 		code = "3"
 	}
 	rest := s[i+run:]
+	if in, en, found := md2ScanEmphasisClose(rest, i+run, ch, run); found {
+		return in, en, code, true
+	}
+	// Fall back to a plain same-marker search, preserving the
+	// behaviour for partially matched runs (unmatched inner markers
+	// then stay literal inside the outer emphasis).
+	marker := strings.Repeat(string(ch), run)
 	idx := strings.Index(rest, marker)
 	if idx <= 0 {
 		return "", 0, "", false
@@ -495,6 +685,71 @@ func md2ParseEmphasis(s string, i int) (inner string, end int, code string, ok b
 		}
 	}
 	return inner, end, code, true
+}
+
+// md2ScanEmphasisClose scans rest (starting at offset restStart in
+// the original string) for a run of ch that can close an opener of
+// the given length, honouring inner openers found along the way.
+// A run can open when followed by a non-space and close when
+// preceded by a non-space; for '_' a run also may not open after,
+// or close before, a letter or digit. It returns the inner text
+// (including any inner closing markers that share the closing run)
+// and the index just past the outer closing markers.
+func md2ScanEmphasisClose(rest string, restStart int, ch byte, opener int) (string, int, bool) {
+	var stack []int
+	for p := 0; p < len(rest); {
+		if rest[p] != ch {
+			p++
+			continue
+		}
+		q := p
+		for q < len(rest) && rest[q] == ch {
+			q++
+		}
+		canOpen := q < len(rest) && rest[q] != ' ' && rest[q] != '\t'
+		canClose := p > 0 && rest[p-1] != ' ' && rest[p-1] != '\t'
+		if ch == '_' {
+			if canOpen && p > 0 {
+				if prev, _ := utf8.DecodeLastRuneInString(rest[:p]); unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+					canOpen = false
+				}
+			}
+			if canClose && q < len(rest) {
+				if next, _ := utf8.DecodeRuneInString(rest[q:]); unicode.IsLetter(next) || unicode.IsDigit(next) {
+					canClose = false
+				}
+			}
+		}
+		remaining := q - p
+		consumedInner := 0
+		if canClose {
+			for remaining > 0 && len(stack) > 0 {
+				top := stack[len(stack)-1]
+				if remaining < top {
+					break
+				}
+				remaining -= top
+				consumedInner += top
+				stack = stack[:len(stack)-1]
+			}
+			if len(stack) == 0 && remaining >= opener {
+				inner := rest[:p] + strings.Repeat(string(ch), consumedInner)
+				if strings.TrimSpace(inner) == "" {
+					return "", 0, false
+				}
+				return inner, restStart + p + consumedInner + opener, true
+			}
+		}
+		if canOpen && remaining > 0 {
+			push := remaining
+			if push > 3 {
+				push = 3
+			}
+			stack = append(stack, push)
+		}
+		p = q
+	}
+	return "", 0, false
 }
 
 // --- segment-aware wrapping ---
@@ -603,8 +858,17 @@ const (
 func md2SplitTableRow(raw string) []string {
 	t := strings.TrimSpace(raw)
 	t = strings.TrimPrefix(t, "|")
-	if strings.HasSuffix(t, "|") && !strings.HasSuffix(t, "\\|") {
-		t = t[:len(t)-1]
+	if strings.HasSuffix(t, "|") {
+		// Strip a trailing delimiter pipe, but not an escaped "\|"
+		// (an odd run of backslashes before it); "\\|" is an escaped
+		// backslash followed by a delimiter pipe.
+		bs := 0
+		for i := len(t) - 2; i >= 0 && t[i] == '\\'; i-- {
+			bs++
+		}
+		if bs%2 == 0 {
+			t = t[:len(t)-1]
+		}
 	}
 	var cells []string
 	var b strings.Builder

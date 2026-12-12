@@ -16,12 +16,12 @@ import (
 // layout: within a band pass, bit r of a character lights row r of
 // the band in the currently selected palette color.
 //
-// Lines are split so each band is its own string: the first line
+// The result is a single unbroken DCS string in one element: it
 // starts with the DCS introducer (ESC P q) followed by all palette
-// definitions, later lines start with '-' (new band), and the last
-// line ends with ST (ESC \). Callers print the lines joined with
-// newlines, which terminals accept inside the DCS string. ok is
-// false for a missing/empty image or a non-positive width.
+// definitions, each subsequent band starts with '-' (new band),
+// and it ends with ST (ESC \). Callers must print it without
+// inserting newlines, which would shear the image. ok is false
+// for a missing/empty image or a non-positive width.
 
 const maxSixelHeight = 600 // pixels; bounds worst-case output size
 

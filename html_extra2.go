@@ -9,6 +9,97 @@ import (
 
 // HTML rendering for the card-block family and EntityList.
 
+// htmlSafeCSSColor reports whether s is a single CSS color value that is
+// safe to embed in a style attribute: a hex color, a bare color keyword,
+// or an rgb()/rgba()/hsl()/hsla() function with numeric arguments only.
+// Anything carrying separators (';'), braces, quotes, or url(...) is
+// rejected so caller text cannot inject extra CSS properties into the
+// attribute (htmlEsc alone cannot stop that: it leaves ';' untouched).
+func htmlSafeCSSColor(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	if s[0] == '#' {
+		if len(s) != 4 && len(s) != 5 && len(s) != 7 && len(s) != 9 {
+			return false
+		}
+		for _, c := range s[1:] {
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+		return true
+	}
+	if i := strings.IndexByte(s, '('); i >= 0 {
+		switch strings.ToLower(s[:i]) {
+		case "rgb", "rgba", "hsl", "hsla":
+		default:
+			return false
+		}
+		if !strings.HasSuffix(s, ")") {
+			return false
+		}
+		for _, c := range s[i+1 : len(s)-1] {
+			if !('0' <= c && c <= '9' || c == '.' || c == ',' || c == '%' || c == '/' || c == ' ' || c == '-' || c == '\t') {
+				return false
+			}
+		}
+		return true
+	}
+	for _, c := range s {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// htmlSafeImageSrc rejects script-bearing URL schemes in image sources.
+// Quote breakout is already prevented by htmlEsc at the call site; this
+// stops a caller-supplied javascript:/vbscript:/data:text/html value
+// from reaching an <img src> at all (browsers skip leading C0 controls
+// and spaces before a scheme).
+func htmlSafeImageSrc(s string) bool {
+	i := 0
+	for i < len(s) && s[i] <= ' ' {
+		i++
+	}
+	lower := strings.ToLower(s[i:])
+	return !strings.HasPrefix(lower, "javascript:") &&
+		!strings.HasPrefix(lower, "vbscript:") &&
+		!strings.HasPrefix(lower, "data:text/html")
+}
+
+// htmlBgImage renders the shared bgImageSrc/bgImageAlt <img> used by the
+// context and visual card items: the alt attribute is always present
+// (empty alt marks the background image decorative) and both attribute
+// values are escaped.
+func htmlBgImage(e *Element, maxHeight string) string {
+	src := e.String("bgImageSrc")
+	if src == "" || !htmlSafeImageSrc(src) {
+		return ""
+	}
+	return "<img src=\"" + htmlEsc(src) + "\" alt=\"" + htmlEsc(e.String("bgImageAlt")) + "\" style=\"max-height:" + maxHeight + "\">"
+}
+
+// htmlChartLabel builds the accessible name for an SVG chart from its
+// kind and any non-empty labels (axis titles, series names, category
+// labels). Empty labels are dropped so the aria-label never degenerates
+// to a bare separator.
+func htmlChartLabel(kind string, labels ...string) string {
+	parts := make([]string, 0, len(labels))
+	for _, l := range labels {
+		if l = strings.TrimSpace(l); l != "" {
+			parts = append(parts, l)
+		}
+	}
+	if len(parts) == 0 {
+		return kind
+	}
+	return kind + ": " + strings.Join(parts, ", ")
+}
+
 func htmlEntityList(e *Element, state map[string]any) string {
 	row := func(v any, header bool) string {
 		el := synthElement("EntityRow", toObjectValue(v))
@@ -16,10 +107,12 @@ func htmlEntityList(e *Element, state map[string]any) string {
 			return ""
 		}
 		tag := "td"
+		scope := ""
 		if header {
 			tag = "th"
+			scope = " scope=\"col\""
 		}
-		return "<tr><" + tag + ">" + htmlEsc(anyTextOf(el.Get("left"))) + "</" + tag + "><" + tag + ">" + htmlEsc(anyTextOf(el.Get("right"))) + "</" + tag + "></tr>"
+		return "<tr><" + tag + scope + ">" + htmlEsc(anyTextOf(el.Get("left"))) + "</" + tag + "><" + tag + scope + ">" + htmlEsc(anyTextOf(el.Get("right"))) + "</" + tag + "></tr>"
 	}
 	var b strings.Builder
 	b.WriteString("<table>")
@@ -53,16 +146,11 @@ func htmlOverviewItem(e *Element) string {
 
 func htmlContextItem(e *Element) string {
 	out := "<div class=\"card\""
-	if c := e.String("bgColor"); c != "" {
-		// Only safe CSS color keywords/hex are passed through the
-		// escaper below as an attribute value; anything else is
-		// dropped by the browser as an invalid style.
+	if c := strings.TrimSpace(e.String("bgColor")); htmlSafeCSSColor(c) {
 		out += " style=\"background:" + htmlEsc(c) + "\""
 	}
 	out += ">"
-	if src := e.String("bgImageSrc"); src != "" {
-		out += "<img src=\"" + htmlEsc(src) + "\" alt=\"" + htmlEsc(e.String("bgImageAlt")) + "\" style=\"max-height:140px\">"
-	}
+	out += htmlBgImage(e, "140px")
 	out += "<strong>" + htmlEsc(e.String("title")) + "</strong>"
 	if body := anyTextOf(e.Get("body")); body != "" {
 		out += "<p>" + htmlEsc(body) + "</p>"
@@ -84,9 +172,7 @@ func htmlCompositeItem(e *Element, state map[string]any) string {
 
 func htmlVisualItem(e *Element) string {
 	out := "<figure>"
-	if src := e.String("bgImageSrc"); src != "" {
-		out += "<img src=\"" + htmlEsc(src) + "\" alt=\"" + htmlEsc(e.String("bgImageAlt")) + "\" style=\"max-height:200px\">"
-	}
+	out += htmlBgImage(e, "200px")
 	if t := e.String("tag"); t != "" {
 		out += "<span class=\"tag\">" + htmlEsc(t) + "</span>"
 	}
@@ -139,7 +225,11 @@ func htmlRadar(e *Element) string {
 		return cx + math.Cos(a)*rad*frac, cy + math.Sin(a)*rad*frac
 	}
 	var b strings.Builder
-	b.WriteString("<svg viewBox=\"0 0 640 350\" width=\"100%\" height=\"300\" role=\"img\">")
+	radarLabels := append([]string{}, labels...)
+	for _, s := range series {
+		radarLabels = append(radarLabels, s.name)
+	}
+	b.WriteString("<svg viewBox=\"0 0 640 350\" width=\"100%\" height=\"300\" role=\"img\" aria-label=\"" + htmlEsc(htmlChartLabel("Radar chart", radarLabels...)) + "\">")
 	ring := ""
 	for i := range labels {
 		x, y := pt(i, 1)
@@ -188,7 +278,7 @@ func htmlRadial(e *Element) string {
 	}
 	const cx, cy, rad = 320.0, 175.0, 140.0
 	var b strings.Builder
-	b.WriteString("<svg viewBox=\"0 0 640 350\" width=\"100%\" height=\"300\" role=\"img\">")
+	b.WriteString("<svg viewBox=\"0 0 640 350\" width=\"100%\" height=\"300\" role=\"img\" aria-label=\"" + htmlEsc(htmlChartLabel("Radial chart", labels...)) + "\">")
 	n := len(labels)
 	if len(values) < n {
 		n = len(values)
@@ -244,8 +334,12 @@ func htmlScatter(e *Element) string {
 		minY--
 	}
 	const x0, x1, y0, y1 = 50.0, 620.0, 195.0, 15.0
+	scatterLabels := []string{e.String("xLabel"), e.String("yLabel")}
+	for _, d := range datasets {
+		scatterLabels = append(scatterLabels, d.name)
+	}
 	var b strings.Builder
-	b.WriteString("<svg viewBox=\"0 0 640 230\" width=\"100%\" height=\"220\" role=\"img\">")
+	b.WriteString("<svg viewBox=\"0 0 640 230\" width=\"100%\" height=\"220\" role=\"img\" aria-label=\"" + htmlEsc(htmlChartLabel("Scatter chart", scatterLabels...)) + "\">")
 	b.WriteString(fmt.Sprintf("<line x1=\"%.0f\" y1=\"%.0f\" x2=\"%.0f\" y2=\"%.0f\" stroke=\"#555\"/>", x0, y0, x1, y0))
 	b.WriteString(fmt.Sprintf("<text x=\"4\" y=\"%.0f\" fill=\"#eee\">%s</text>", y1+4, htmlEsc(cxFmtNum(maxY))))
 	b.WriteString(fmt.Sprintf("<text x=\"4\" y=\"%.0f\" fill=\"#eee\">%s</text>", y0+4, htmlEsc(cxFmtNum(minY))))
@@ -294,9 +388,13 @@ func renderHTMLEditableTable(e *Element, state map[string]any) string {
 		b.WriteString("<tr data-id=\"" + htmlEsc(ids[ri]) + "\">")
 		for ci, cd := range cols {
 			field := fmt.Sprintf("%s[%s][%s]", name, ids[ri], cd.key)
+			aria := ""
+			if cd.header != "" {
+				aria = " aria-label=\"" + htmlEsc(cd.header) + "\""
+			}
 			switch cd.typ {
 			case "select":
-				b.WriteString("<td><select name=\"" + htmlEsc(field) + "\">")
+				b.WriteString("<td><select name=\"" + htmlEsc(field) + "\"" + aria + ">")
 				keys := make([]string, 0, len(cd.options))
 				for v := range cd.options {
 					keys = append(keys, v)
@@ -313,9 +411,9 @@ func renderHTMLEditableTable(e *Element, state map[string]any) string {
 				b.WriteString("</select></td>")
 			case "number", "url", "date-single":
 				inputType := map[string]string{"number": "number", "url": "url", "date-single": "date"}[cd.typ]
-				b.WriteString("<td><input type=\"" + inputType + "\" name=\"" + htmlEsc(field) + "\" value=\"" + htmlEsc(row[ci]) + "\"></td>")
+				b.WriteString("<td><input type=\"" + inputType + "\" name=\"" + htmlEsc(field) + "\"" + aria + " value=\"" + htmlEsc(row[ci]) + "\"></td>")
 			default:
-				b.WriteString("<td><input type=\"text\" name=\"" + htmlEsc(field) + "\" value=\"" + htmlEsc(row[ci]) + "\"></td>")
+				b.WriteString("<td><input type=\"text\" name=\"" + htmlEsc(field) + "\"" + aria + " value=\"" + htmlEsc(row[ci]) + "\"></td>")
 			}
 		}
 		b.WriteString("</tr>")

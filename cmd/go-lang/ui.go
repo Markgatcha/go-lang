@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	oui "github.com/Markgatcha/go-lang"
 )
@@ -153,4 +154,166 @@ func exitWithSummary(result *oui.Result, bytes int, inspect bool, htmlPath strin
 		}
 	}
 	os.Exit(code)
+}
+
+// ---- Accessibility tour (-tour) -------------------------------------
+//
+// runTour drives the -tour sequence: headline-feature steps first
+// (Query tools, image rendering, HTML export, interactive session,
+// trace/inspect debugging), then the original per-widget focus cycle,
+// then a final unfocused frame. main.go's -tour branch delegates
+// here (runTour(os.Stdout, result, renderer, 900*time.Millisecond))
+// and still ends via exitWithSummary, so -inspect/-json/-html apply
+// after the tour exactly as before.
+//
+// Every frame goes through drawFrame (main.go): home position,
+// overwrite each line, clear below the last (ESC[H / ESC[2K / ESC[J).
+// Never add a full-screen clear (ESC[2J) here - that strobes in
+// terminal recordings; the draw_test.go guard covers drawFrame.
+
+// tourStep is one non-focus tour frame: caption lines appended below
+// the rendered program.
+type tourStep struct {
+	caption []string
+}
+
+// tourFrameLines renders result at the renderer's current focus and
+// appends caption lines (blank separator first), mirroring the
+// original tour loop's "> tour i/N: ..." footer.
+func tourFrameLines(renderer *oui.Renderer, result *oui.Result, caption ...string) []string {
+	if result == nil {
+		return append([]string{}, caption...)
+	}
+	lines := strings.Split(renderer.Render(result), "\n")
+	if len(caption) > 0 {
+		lines = append(lines, "")
+	}
+	return append(lines, caption...)
+}
+
+// countTourImages counts image-bearing elements in the parsed tree,
+// following the same bounded walk as writeElementOutline. It also
+// counts the composite components that synthesize an Image element
+// at render time from a bgImageSrc prop.
+func countTourImages(e *oui.Element, depth int) int {
+	if e == nil || depth > 12 {
+		return 0
+	}
+	n := 0
+	switch e.Type {
+	case "Image", "ImageBlock", "ImageGallery":
+		n++
+	}
+	if e.String("bgImageSrc") != "" {
+		n++
+	}
+	if e.Props == nil {
+		return n
+	}
+	for _, k := range e.Props.Keys() {
+		for _, child := range e.Elements(k) {
+			n += countTourImages(child, depth+1)
+		}
+	}
+	return n
+}
+
+// tourFeatureSteps builds the headline-feature tour steps for result.
+// Query and image steps appear only when this program uses them;
+// export/session/debug steps always apply and describe the real
+// flags (see main.go). Keep every caption line short enough not to
+// wrap at terminal width: wrapped rows would break drawFrame's
+// overwrite-in-place row mapping.
+func tourFeatureSteps(result *oui.Result) []tourStep {
+	steps := []tourStep{{caption: []string{
+		"> tour: accessibility tour - headline features first, then",
+		"> focus cycling through every focusable widget in turn",
+	}}}
+	if result == nil {
+		return steps
+	}
+	if len(result.Queries) > 0 {
+		caption := []string{fmt.Sprintf("> tour feature: Query tools (%d in this program):", len(result.Queries))}
+		for _, q := range result.Queries {
+			kind := "query"
+			if q.Mutation {
+				kind = "mutation"
+			}
+			caption = append(caption, fmt.Sprintf(">   %s id=%s tool=%s", kind, q.ID, q.Tool))
+		}
+		caption = append(caption,
+			">   add -tools for built-in live tools (github_repos, open_meteo,",
+			">   xkcd_latest, hackernews_top), or -live <URL> to fetch live JSON",
+			">   for every Query tool from one URL (stdlib HTTP, no API key)",
+		)
+		steps = append(steps, tourStep{caption: caption})
+	}
+	if result.Root != nil {
+		if n := countTourImages(result.Root, 0); n > 0 {
+			steps = append(steps, tourStep{caption: []string{
+				fmt.Sprintf("> tour feature: image rendering (%d image element(s) here):", n),
+				">   decodable png/jpeg/gif (local file or http(s) URL) renders as",
+				">   truecolor half-blocks, or sixel/kitty graphics where supported;",
+				">   undecodable/missing images fall back to their alt/src line",
+			}})
+		}
+	}
+	steps = append(steps,
+		tourStep{caption: []string{
+			"> tour feature: HTML export: -html <path> writes a standalone",
+			">   HTML rendering (inline CSS) after the tour; -html - streams",
+			">   it to stdout. -json likewise prints the result as JSON",
+		}},
+		tourStep{caption: []string{
+			"> tour feature: interactive session: -ui runs this -demo/-file",
+			">   live: Tab/Shift-Tab cycle focus, typing edits inputs,",
+			">   Enter/click activates buttons, q/Esc/Ctrl-C quits",
+		}},
+		tourStep{caption: []string{
+			"> tour feature: debugging: in streaming runs -trace writes",
+			">   per-chunk parser diagnostics (errors+hints) to stderr;",
+			">   -inspect prints statements/errors/state/queries/root outline",
+		}},
+	)
+	return steps
+}
+
+// runTour plays the full -tour sequence to w (one drawFrame per step,
+// delay between frames when delay > 0) and returns the number of
+// focusable widgets highlighted. The renderer is left unfocused.
+func runTour(w io.Writer, result *oui.Result, renderer *oui.Renderer, delay time.Duration) int {
+	var focusables []oui.FocusInfo
+	var root *oui.Element
+	if result != nil {
+		root = result.Root
+		focusables = oui.Focusables(root)
+	}
+	pause := func() {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+	}
+	renderer.FocusIndex = -1
+	for _, step := range tourFeatureSteps(result) {
+		drawFrame(w, tourFrameLines(renderer, result, step.caption...))
+		pause()
+	}
+	for i, info := range focusables {
+		renderer.FocusIndex = i
+		drawFrame(w, tourFrameLines(renderer, result, fmt.Sprintf("> tour %d/%d: %s %s", i+1, len(focusables), info.Type, info.Label)))
+		pause()
+	}
+	renderer.FocusIndex = -1
+	if len(focusables) == 0 {
+		drawFrame(w, tourFrameLines(renderer, result,
+			"> tour: no focusable elements in this program",
+			"> tour done: 0 focusable(s); feature steps above still apply",
+		))
+	} else {
+		drawFrame(w, tourFrameLines(renderer, result,
+			fmt.Sprintf("> tour done: %d focusable element(s) highlighted.", len(focusables)),
+			">   try: -demo liveboard -tour -tools -inspect -html out.html",
+		))
+	}
+	return len(focusables)
 }

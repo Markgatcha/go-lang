@@ -84,10 +84,14 @@ func (e *evaluator) build(in issue) Error {
 		err.Message = "field " + quote(in.path) + " expects " + in.expected + " but got " + in.actual
 	case errMissingRequired:
 		err.Message = "missing required field " + quote(in.path) + withSignature(in.component, in.params)
-		err.Hint = signatureHint(in.component, in.params)
+		if len(in.params) > 0 {
+			err.Hint = signatureHint(in.component, in.params)
+		}
 	case errNullRequired:
 		err.Message = "required field " + quote(in.path) + " cannot be null" + withSignature(in.component, in.params)
-		err.Hint = signatureHint(in.component, in.params)
+		if len(in.params) > 0 {
+			err.Hint = signatureHint(in.component, in.params)
+		}
 	case errUnknownComponent:
 		err.Message = "Unknown component " + quote(in.component) + " — not found in catalog or builtins"
 		if len(in.available) > 0 {
@@ -120,9 +124,25 @@ func (e *evaluator) build(in issue) Error {
 				err.Message = "No root statement, and no statement calls the root component " + in.component
 			}
 		}
+	case errRuntime:
+		if in.component != "" {
+			err.Message = "@" + in.component + " failed at run time"
+		} else {
+			err.Message = "A host tool/function failed at run time"
+		}
+	}
+	if err.Message == "" {
+		if in.component != "" {
+			err.Message = in.component + ": invalid program (" + in.code + ")"
+		} else {
+			err.Message = "Invalid program (" + in.code + ")"
+		}
 	}
 	if err.Hint == "" {
 		err.Hint = hintForCode(in)
+	}
+	if err.Hint == "" {
+		err.Hint = "Fix the problem named in the message (code " + in.code + ") and re-check the statement."
 	}
 	return err
 }
@@ -134,13 +154,15 @@ func hintForCode(in issue) string {
 	case errTypeMismatch:
 		return "Fix the value type for this field, or convert it (for example append + \"\" to stringify a number)."
 	case errMissingRequired, errNullRequired:
-		return "Provide a non-null value for this required prop - see the signature in the message."
+		return "Provide a non-null value for this required prop; the message names the field (and the signature, when known)."
 	case errUnknownComponent:
 		return "Check the component name, or add it to the library spec (LoadLibrary / DefineComponent); Library.Prompt() lists what exists."
 	case errExcessArgs:
 		return "Remove the extra positional arguments; the declared parameters are listed in the component/function signature."
 	case errUnknownFunction:
 		return "Define the function in the library spec or register it with WithFunctions; check the @ name."
+	case errInlineReserved:
+		return "Declare it as a top-level statement instead of a value: myVar = " + in.component + "(...)"
 	case errQueryCycle:
 		return "Break the cycle: a query's arguments must not read another query that (transitively) reads it."
 	case errNoRoot:
@@ -179,6 +201,7 @@ func (e *evaluator) thrown(call, detail string) {
 	e.errs = append(e.errs, Error{
 		Code: errRuntime, Source: "runtime", Component: call, Statement: e.current,
 		Message: "@" + call + " threw: " + detail,
+		Hint:    hintForCode(issue{code: errRuntime, component: call}),
 	})
 }
 

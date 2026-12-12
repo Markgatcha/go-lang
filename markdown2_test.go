@@ -210,3 +210,154 @@ func TestMarkdown2Edges(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkdown2CommonMarkEdges(t *testing.T) {
+	cases := []struct {
+		name        string
+		md          string
+		width       int
+		plainHas    []string
+		plainNotHas []string
+		coloredHas  []string
+	}{
+		{
+			name:        "nested bold italic triple close",
+			md:          "**bold *italic*** tail",
+			width:       40,
+			plainHas:    []string{"bold italic tail"},
+			plainNotHas: []string{"*"},
+			coloredHas:  []string{"\x1b[1;3mitalic"},
+		},
+		{
+			name:        "nested italic bold triple close",
+			md:          "*italic **bold*** tail",
+			width:       40,
+			plainHas:    []string{"italic bold tail"},
+			plainNotHas: []string{"*"},
+			coloredHas:  []string{"\x1b[3;1mbold"},
+		},
+		{
+			name:     "code span double backtick containing single",
+			md:       "``a ` b`` tail",
+			width:    40,
+			plainHas: []string{"a ` b"},
+		},
+		{
+			name:     "code span single not closed by double run",
+			md:       "`a `` b` tail",
+			width:    40,
+			plainHas: []string{"a `` b"},
+		},
+		{
+			name:     "code span double not closed by triple run",
+			md:       "``a ``` b`` tail",
+			width:    40,
+			plainHas: []string{"a ``` b"},
+		},
+		{
+			name:        "link with title",
+			md:          "[site](https://example.com \"Example Title\") end",
+			width:       60,
+			plainHas:    []string{"site (https://example.com) end"},
+			plainNotHas: []string{"Example Title"},
+		},
+		{
+			name:        "link title containing paren",
+			md:          "[site](https://example.com \"a ) b\") end",
+			width:       60,
+			plainHas:    []string{"site (https://example.com) end"},
+			plainNotHas: []string{"a ) b"},
+		},
+		{
+			name:        "link empty url",
+			md:          "[empty]() tail",
+			width:       40,
+			plainHas:    []string{"empty tail"},
+			plainNotHas: []string{"()"},
+		},
+		{
+			name:     "link empty text",
+			md:       "[](https://example.com) tail",
+			width:    40,
+			plainHas: []string{"https://example.com tail"},
+		},
+		{
+			name:     "link balanced parens url",
+			md:       "[t](https://example.com/foo_(bar)) end",
+			width:    60,
+			plainHas: []string{"t (https://example.com/foo_(bar)) end"},
+		},
+		{
+			name:     "link angle url with space",
+			md:       "[t](<https://example.com/a b>) end",
+			width:    60,
+			plainHas: []string{"t (https://example.com/a b) end"},
+		},
+		{
+			name:     "link nested brackets in text",
+			md:       "[a [b] c](https://example.com) end",
+			width:    60,
+			plainHas: []string{"a [b] c (https://example.com) end"},
+		},
+		{
+			name:        "heading trailing hashes",
+			md:          "# Closed ##\n## Tabbed\t###\n# Keep C#",
+			width:       40,
+			plainHas:    []string{"Closed", "Tabbed", "Keep C#"},
+			plainNotHas: []string{"###", "##", "Tabbed #"},
+		},
+		{
+			name:     "list continuation and loose paragraph",
+			md:       "- first item\n  continued here\n\n- second item\n\n  loose paragraph\n- third",
+			width:    20,
+			plainHas: []string{"• first item", "  continued here", "• second item", "  loose paragraph", "• third"},
+		},
+		{
+			name:     "list lazy continuation",
+			md:       "- item words here\nlazy continuation words",
+			width:    20,
+			plainHas: []string{"  lazy continuation"},
+		},
+		{
+			name:        "table escaped pipes",
+			md:          "| a \\| b | c |\n| --- | --- |\n| d | e \\| f |",
+			width:       40,
+			plainHas:    []string{"a | b", "e | f"},
+			plainNotHas: []string{"---"},
+		},
+		{
+			name:        "table trailing escaped backslash delimiter",
+			md:          "| a \\\\|\n| --- |\n| b |",
+			width:       40,
+			plainHas:    []string{"a \\"},
+			plainNotHas: []string{"---"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			colored := md2Render(t, tc.md, tc.width, true)
+			md2CheckWidths(t, colored, tc.width)
+			plain := md2Render(t, tc.md, tc.width, false)
+			md2CheckWidths(t, plain, tc.width)
+			if strings.Contains(plain, "\x1b") {
+				t.Errorf("plain output contains escape codes: %q", plain)
+			}
+			stripped := md2Strip(plain)
+			for _, want := range tc.plainHas {
+				if !strings.Contains(stripped, want) {
+					t.Errorf("plain output missing %q:\n%s\nmarkdown:\n%s", want, stripped, tc.md)
+				}
+			}
+			for _, bad := range tc.plainNotHas {
+				if strings.Contains(stripped, bad) {
+					t.Errorf("plain output contains %q:\n%s\nmarkdown:\n%s", bad, stripped, tc.md)
+				}
+			}
+			for _, want := range tc.coloredHas {
+				if !strings.Contains(colored, want) {
+					t.Errorf("colored output missing %q:\n%s\nmarkdown:\n%s", want, colored, tc.md)
+				}
+			}
+		})
+	}
+}

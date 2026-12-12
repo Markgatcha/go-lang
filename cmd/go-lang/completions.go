@@ -33,7 +33,7 @@ const bashCompletion = `# bash completion for go-lang
 # Print with: go run ./cmd/go-lang -completions bash
 _go_lang_complete() {
     local cur prev flags demos shells
-    flags="-color --color -completions --completions -delay-ms --delay-ms -demo --demo -file --file -h --help -help --help -html --html -inspect --inspect -json --json -list --list -live --live -max-lines --max-lines -no-color --no-color -once --once -sse --sse -stdin --stdin -tools --tools -tour --tour -trace --trace -ui --ui -width --width"
+    flags="-color --color -completions --completions -delay-ms --delay-ms -demo --demo -file --file -h --help -help -html --html -inspect --inspect -json --json -list --list -live --live -max-lines --max-lines -no-color --no-color -once --once -sse --sse -stdin --stdin -tools --tools -tour --tour -trace --trace -ui --ui -width --width"
     demos="signup dashboard repos live liveboard gallery"
     shells="bash zsh fish"
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -106,16 +106,16 @@ _go_lang() {
         '--file[OpenUI Lang source file]:file:_files -g "*.lang"' \
         '-html[write standalone HTML rendering to path (or - for stdout)]:html:_files' \
         '--html[write standalone HTML rendering to path (or - for stdout)]:html:_files' \
-        '-width[terminal width in columns]:width:' \
-        '--width[terminal width in columns]:width:' \
+        '-width[terminal width in columns (0 = auto: COLUMNS env or 72)]:width:' \
+        '--width[terminal width in columns (0 = auto: COLUMNS env or 72)]:width:' \
         '-delay-ms[delay between streamed chunks (animated mode)]:milliseconds:' \
         '--delay-ms[delay between streamed chunks (animated mode)]:milliseconds:' \
         '-max-lines[truncate rendered output to N lines (0 = unlimited)]:lines:' \
         '--max-lines[truncate rendered output to N lines (0 = unlimited)]:lines:' \
-        '-live[fetch live JSON from URL for every Query tool in the source]:url:' \
-        '--live[fetch live JSON from URL for every Query tool in the source]:url:' \
-        '-sse[stream an OpenUI program from an SSE endpoint URL]:url:' \
-        '--sse[stream an OpenUI program from an SSE endpoint URL]:url:' \
+        '-live[fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)]:url:' \
+        '--live[fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)]:url:' \
+        '-sse[stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives]:url:' \
+        '--sse[stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives]:url:' \
         '-stdin[stream-render from stdin]' \
         '--stdin[stream-render from stdin]' \
         '-once[render one static frame (no animation)]' \
@@ -134,10 +134,10 @@ _go_lang() {
         '--json[print the result as JSON after rendering]' \
         '-tools[register built-in live tools (github_repos, open_meteo, xkcd_latest)]' \
         '--tools[register built-in live tools (github_repos, open_meteo, xkcd_latest)]' \
-        '-ui[interactive full-screen mode]' \
-        '--ui[interactive full-screen mode]' \
-        '-trace[write per-chunk parser diagnostics to stderr while streaming]' \
-        '--trace[write per-chunk parser diagnostics to stderr while streaming]' \
+        '-ui[interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks]' \
+        '--ui[interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks]' \
+        '-trace[write per-chunk parser diagnostics (statements, root, errors+hints) to stderr while streaming]' \
+        '--trace[write per-chunk parser diagnostics (statements, root, errors+hints) to stderr while streaming]' \
         '-h[show help]' \
         '--help[show help]' \
         '*:file:_files'
@@ -158,11 +158,11 @@ complete -c go-lang -l completions -r -f -a 'bash zsh fish' -d 'print shell comp
 complete -c go-lang -l demo -r -f -a 'signup dashboard repos live liveboard gallery' -d 'built-in demo'
 complete -c go-lang -l file -r -d 'OpenUI Lang source file'
 complete -c go-lang -l html -r -d 'write standalone HTML rendering to path (or - for stdout)'
-complete -c go-lang -l width -r -f -d 'terminal width in columns'
+complete -c go-lang -l width -r -f -d 'terminal width in columns (0 = auto: COLUMNS env or 72)'
 complete -c go-lang -l delay-ms -r -f -d 'delay between streamed chunks (animated mode)'
 complete -c go-lang -l max-lines -r -f -d 'truncate rendered output to N lines (0 = unlimited)'
-complete -c go-lang -l live -r -f -d 'fetch live JSON from URL for every Query tool in the source'
-complete -c go-lang -l sse -r -f -d 'stream an OpenUI program from an SSE endpoint URL'
+complete -c go-lang -l live -r -f -d 'fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)'
+complete -c go-lang -l sse -r -f -d 'stream an OpenUI program from an SSE endpoint URL (gateway-style), rendering as it arrives'
 complete -c go-lang -l stdin -d 'stream-render from stdin'
 complete -c go-lang -l once -d 'render one static frame (no animation)'
 complete -c go-lang -l no-color -d 'disable ANSI colors'
@@ -172,6 +172,6 @@ complete -c go-lang -l list -d 'list built-in demos and example files'
 complete -c go-lang -l tour -d 'cycle focus through interactive elements (accessibility tour)'
 complete -c go-lang -l json -d 'print the result as JSON after rendering'
 complete -c go-lang -l tools -d 'register built-in live tools (github_repos, open_meteo, xkcd_latest)'
-complete -c go-lang -l ui -d 'interactive full-screen mode'
-complete -c go-lang -l trace -d 'write per-chunk parser diagnostics to stderr while streaming'
+complete -c go-lang -l ui -d 'interactive full-screen mode: focus cycling, typing into inputs, button activation, mouse clicks'
+complete -c go-lang -l trace -d 'write per-chunk parser diagnostics (statements, root, errors+hints) to stderr while streaming'
 `

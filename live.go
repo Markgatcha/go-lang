@@ -2,13 +2,17 @@ package golang
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // HTTPTool returns a ToolFunc that executes a Query by GETting url
@@ -39,33 +43,152 @@ func HTTPToolClient(client *http.Client, url string) ToolFunc {
 	}
 }
 
-// fetchJSONValue GETs url, decodes the JSON body, and wraps a
-// top-level array as {"rows": [...]}. Errors panic (the tool
-// boundary recovers them as runtime errors with query fallback).
-func fetchJSONRaw(client *http.Client, url, toolName string) any {
-	req, rerr := http.NewRequest(http.MethodGet, url, nil)
-	if rerr != nil {
-		panic(fmt.Errorf("http tool %s: %w", toolName, rerr))
+// httpToolTimeout bounds a single JSON tool request (including
+// reading its body) when the caller-supplied client sets no
+// Timeout of its own. It is a var so internal tests can shrink it;
+// a value <= 0 disables the context deadline (the client's own
+// Timeout, if any, still applies).
+var httpToolTimeout = 15 * time.Second
+
+// maxRetryAfterWait caps how long a tool waits before retrying a
+// 429/503 response that carries a Retry-After header. A longer
+// Retry-After is respected by failing fast (the error reports it)
+// rather than sleeping through it or retrying early.
+const maxRetryAfterWait = 2 * time.Second
+
+// httpRequestTimeout returns the per-request deadline for client:
+// the caller's own Timeout when set, otherwise httpToolTimeout.
+// The deadline is applied with context.WithTimeout per request, so
+// a shared client (notably http.DefaultClient) is never mutated.
+func httpRequestTimeout(client *http.Client) time.Duration {
+	if client != nil && client.Timeout > 0 {
+		return client.Timeout
 	}
-	// Several zero-key APIs (notably GitHub) reject Go's default
-	// User-Agent; always send an explicit one.
-	req.Header.Set("User-Agent", "go-lang/1.0")
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		panic(fmt.Errorf("http tool %s: %w", toolName, err))
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		panic(fmt.Errorf("http tool %s: %s", toolName, resp.Status))
-	}
-	var decoded any
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		panic(fmt.Errorf("http tool %s: decode: %w", toolName, err))
-	}
-	return decoded
+	return httpToolTimeout
 }
 
+// safeURLPath returns only the path of rawurl for error messages.
+// Queries (which may carry credentials) and userinfo are stripped,
+// so wrapping an error can never leak them.
+func safeURLPath(rawurl string) string {
+	u, err := url.Parse(rawurl)
+	if err != nil || u == nil {
+		return "(invalid URL)"
+	}
+	if u.Path == "" {
+		return "/"
+	}
+	return u.EscapedPath()
+}
+
+// unwrapURLError strips the *url.Error wrapper from err, whose
+// message embeds the full request URL (query included). The inner
+// error keeps the underlying cause (timeout, dial failure, ...)
+// reachable with errors.Is/As.
+func unwrapURLError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err
+	}
+	return err
+}
+
+// parseRetryAfter parses a Retry-After header value (delay-seconds
+// or HTTP-date; a Go duration string is also accepted) into a wait.
+func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(value); err == nil {
+		if secs < 0 {
+			return 0, false
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if d, err := time.ParseDuration(value); err == nil {
+		if d < 0 {
+			return 0, false
+		}
+		return d, true
+	}
+	if t, err := http.ParseTime(value); err == nil {
+		d := t.Sub(now)
+		if d < 0 {
+			d = 0
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+// fetchJSONRaw GETs url, decodes the JSON body, and wraps a
+// top-level array as {"rows": [...]}. Errors panic (the tool
+// boundary recovers them as runtime errors with query fallback).
+//
+// Every attempt runs under a context deadline (see
+// httpRequestTimeout), and every panic message is prefixed with
+// the tool name and the URL path and never includes the response
+// body or the request query. A 429/503 response carrying a
+// Retry-After within maxRetryAfterWait is retried once after that
+// wait; a longer Retry-After fails immediately and is reported.
+func fetchJSONRaw(client *http.Client, url, toolName string) any {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	path := safeURLPath(url)
+	for attempt := 0; ; attempt++ {
+		ctx := context.Background()
+		cancel := context.CancelFunc(func() {})
+		if timeout := httpRequestTimeout(client); timeout > 0 {
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+		}
+		req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if rerr != nil {
+			cancel()
+			panic(fmt.Errorf("http tool %s: GET %s: %w", toolName, path, unwrapURLError(rerr)))
+		}
+		// Several zero-key APIs (notably GitHub) reject Go's default
+		// User-Agent; always send an explicit one.
+		req.Header.Set("User-Agent", "go-lang/1.0")
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			panic(fmt.Errorf("http tool %s: GET %s: %w", toolName, path, unwrapURLError(err)))
+		}
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			status, code := resp.Status, resp.StatusCode
+			retryAfter := resp.Header.Get("Retry-After")
+			// Drain (bounded) and discard: the body is never
+			// included in an error, so it cannot leak secrets.
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			cancel()
+			if attempt == 0 && (code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable) {
+				if wait, ok := parseRetryAfter(retryAfter, time.Now()); ok {
+					if wait <= maxRetryAfterWait {
+						if wait > 0 {
+							timer := time.NewTimer(wait)
+							<-timer.C
+						}
+						continue
+					}
+					panic(fmt.Errorf("http tool %s: GET %s: status %s (retry after %s)", toolName, path, status, wait))
+				}
+			}
+			panic(fmt.Errorf("http tool %s: GET %s: status %s", toolName, path, status))
+		}
+		var decoded any
+		decErr := json.NewDecoder(resp.Body).Decode(&decoded)
+		resp.Body.Close()
+		cancel()
+		if decErr != nil {
+			panic(fmt.Errorf("http tool %s: GET %s: decode: %w", toolName, path, unwrapURLError(decErr)))
+		}
+		return decoded
+	}
+}
 func fetchJSONValue(client *http.Client, url, toolName string) any {
 	decoded := fetchJSONRaw(client, url, toolName)
 	if arr, ok := decoded.([]any); ok {
@@ -175,23 +298,46 @@ func builtinToolsBase(ghBase, meteoBase, xkcdBase, hnBase string) map[string]Too
 	}
 }
 
+// sseHTTPClient returns a client for OpenSSE: dial, TLS-handshake,
+// and response-header timeouts bound connection setup, while the
+// streaming body itself has no total deadline (an http.Client
+// Timeout would cut a long-lived event stream mid-flight).
+func sseHTTPClient() *http.Client {
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		clone := base.Clone()
+		clone.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+		clone.TLSHandshakeTimeout = 10 * time.Second
+		clone.ResponseHeaderTimeout = 30 * time.Second
+		return &http.Client{Transport: clone}
+	}
+	return &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}}
+}
+
 // OpenSSE GETs an SSE endpoint with gateway-style headers and
-// returns the streaming body. The caller closes it.
+// returns the streaming body. The caller closes it. Connection
+// setup is time-bounded (see sseHTTPClient); errors carry only the
+// URL path and status, never the query or the response body.
 func OpenSSE(url string) (io.ReadCloser, error) {
-	client := &http.Client{Timeout: 0}
+	path := safeURLPath(url)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sse GET %s: %w", path, unwrapURLError(err))
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("User-Agent", "go-lang/1.0")
-	resp, err := client.Do(req)
+	resp, err := sseHTTPClient().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sse GET %s: %w", path, unwrapURLError(err))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
-		return nil, fmt.Errorf("sse %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("sse GET %s: status %s", path, resp.Status)
 	}
 	return resp.Body, nil
 }
