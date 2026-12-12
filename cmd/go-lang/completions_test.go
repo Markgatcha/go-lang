@@ -16,12 +16,12 @@ import (
 // are not registered in main.go and are asserted separately per shell.
 var completionFlags = []string{
 	"color", "completions", "delay-ms", "demo", "file", "html", "inspect",
-	"json", "list", "live", "max-lines", "no-color", "once", "sse", "stdin",
+	"json", "list", "live", "max-lines", "no-color", "once", "replay", "sse", "stdin",
 	"tools", "tour", "trace", "ui", "width",
 }
 
 var completionDemos = []string{
-	"signup", "dashboard", "repos", "live", "liveboard", "gallery",
+	"signup", "dashboard", "repos", "live", "liveboard", "gallery", "solar",
 }
 
 func TestCompletionsScript(t *testing.T) {
@@ -159,7 +159,7 @@ func TestCompletionsScriptShellShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"complete -c go-lang", "-l demo", "-l file", "-l completions", "signup dashboard repos live liveboard gallery"} {
+	for _, want := range []string{"complete -c go-lang", "-l demo", "-l file", "-l completions", "signup dashboard repos live liveboard gallery solar"} {
 		if !strings.Contains(fish, want) {
 			t.Errorf("fish script missing %q", want)
 		}

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Stream replay · Go Lang</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+  --accent: #007861;
+  --muted: #586663;
+  --rule: #d8dfdc;
+  font: 15px Inter, "Segoe UI", sans-serif;
+  color: #112923;
+  background: #f1f4f1;
+}
+body { margin: auto; max-width: 1560px; padding: 0 3vw 3vh }
+header, h1, h2, footer, #transport, .stats { display: flex; align-items: center }
+header { height: clamp(66px,10vh,96px); justify-content: space-between }
+h1, h2, pre, p { margin: 0 }
+h1 { font-size: 21px; letter-spacing: -.6px; gap: 10px }
+h1 span { color: var(--muted); font-size: 15px; font-weight: 500; letter-spacing: 0 }
+h1 span::before { content: "/"; margin-right: 10px; color: #a5aeaa }
+.logo {
+  color: #7affcd; background: #102e28; font: bold 20px var(--mono);
+  padding: 4px 8px 5px 6px; border-radius: 8px; letter-spacing: -2px;
+}
+.stats { gap: 18px; font: 12px var(--mono); color: var(--muted) }
+main { border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; background: white;
+  box-shadow: 0 8px 24px #17382d08, 0 2px 4px #17382d06 }
+#panes { display: grid; grid-template-columns: 43% 57%; height: clamp(360px,73dvh,880px) }
+section { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+h2 { font-size: 14px; font-weight: 600; padding: 0 20px; height: 48px; flex-shrink: 0;
+  gap: 10px; border-bottom: 1px solid var(--rule) }
+h2 small { margin-left: auto; color: var(--muted); font: 12px var(--mono) }
+h2 b { color: var(--accent); font: bold 14px var(--mono) }
+button, select { color: inherit; background: transparent; font: inherit; border: 0; cursor: pointer }
+:focus-visible { outline: 2px solid #18ad92; outline-offset: -2px }
+#source { overflow: auto; padding: 10px 0; counter-reset: line; scrollbar-width: thin }
+.line {
+  display: flex; padding: 4px 14px 4px 0; width: 100%; text-align: left;
+  font: 13px/1.55 var(--mono); color: #163950; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.line::before {
+  counter-increment: line; content: counter(line); width: 3.8em; padding-right: 1.2em;
+  text-align: right; color: #778884; flex: none;
+}
+.line:hover { background: #f1f5f4 }
+.line[aria-current] { background: #def7ef; box-shadow: inset 3px 0 var(--accent) }
+.line[aria-current]::before { color: var(--accent) }
+.str { color: #007159 }
+.fn { color: #6845ae }
+.num { color: #b04817 }
+.future { opacity: .43 }
+#screen { background: #101a21; color: #e8f0f4; container-type: size }
+#screen h2 { border-color: #ffffff1f }
+#screen small { color: #abbfc9 }
+#screen b { color: #68ebbc }
+pre { overflow: auto; padding: 20px; flex: 1; scrollbar-color: #41515a transparent;
+  --fit-width: calc((100cqw - 54px) / var(--cols) / .61);
+  --fit-height: calc((100cqh - 90px) / var(--rows) / 1.22);
+  font: clamp(10px, min(var(--fit-width), var(--fit-height)), 16px)/1.22 var(--mono);
+  font-variant-ligatures: none; color-scheme: dark }
+#transport { padding: 16px 20px; gap: 12px; border-top: 1px solid var(--rule) }
+#transport button, select { border-radius: 8px; height: 40px; padding: 0 10px; font-weight: 600 }
+#transport button:hover, select:hover { background: #edf3f1 }
+#transport button:disabled { opacity: .35; cursor: default }
+#transport #play { min-width: 106px; background: var(--accent); color: white }
+#transport #play:hover { background: #005d4c }
+#play::before { content: ""; display: inline-block; margin-right: 9px;
+  border: 6px solid transparent; border-left: 9px solid white; border-right: 0 }
+#play.playing::before { width: 4px; height: 12px; border: solid white; border-width: 0 3px }
+#seek { margin: 0; min-width: 0; flex: 1; height: 32px; accent-color: var(--accent); cursor: pointer }
+output, select { font: 13px var(--mono) }
+select { border: 1px solid var(--rule); padding: 0 6px }
+footer { font-size: 13px; gap: 14px; margin: 12px 4px; color: var(--muted); align-items: baseline }
+#status { color: var(--accent); font-weight: 600; white-space: nowrap }
+#status.problem { color: #ab420b }
+#detail { overflow-wrap: anywhere; white-space: pre-line }
+@media (max-width: 880px) {
+  body { padding: 0 2vw }
+  header { height: 56px }
+  h1 { font-size: 17px; gap: 6px }
+  h1 span { font-size: 13px }
+  .stats { gap: 6px; font-size: 11px }
+  #panes { grid-template-columns: 100%; grid-template-rows: 58% 42%; height: max(380px, calc(100dvh - 214px)) }
+  #screen { grid-row: 1 }
+  h2 { height: 36px; padding: 0 12px; font-size: 13px }
+  pre { padding: 10px; --fit-width: calc((100cqw - 36px) / var(--cols) / .61);
+    --fit-height: calc((100cqh - 60px) / var(--rows) / 1.22);
+    font-size: clamp(7px, min(var(--fit-width), var(--fit-height)), 15px) }
+  .line { font-size: 12px }
+  .line::before { width: 3em }
+  #transport { padding: 8px 10px; gap: 4px; flex-wrap: wrap; justify-content: space-between }
+  #seek { order: -1; flex: 0 0 100%; height: 22px }
+  #transport #play { min-width: 84px }
+  #transport button, select { padding: 0 6px; font-size: 13px }
+  output { font-size: 11px }
+  footer { font-size: 12px }
+}
+@media (max-width: 530px) { #bytes, h1 span::before { display: none } }
+@media (max-width: 365px) { h1 span, output { display: none } }
+</style>
+<header>
+  <h1><b class="logo" aria-hidden="true">&gt;_</b> Go Lang <span>Stream replay</span></h1>
+  <div class="stats"><span id="statements"></span><span id="bytes"></span></div>
+</header>
+<main>
+  <div id="panes">
+    <section>
+      <h2><b aria-hidden="true">{ }</b> OpenUI source <small>Click a line to seek</small></h2>
+      <div id="source"></div>
+    </section>
+    <section id="screen">
+      <h2><b aria-hidden="true">&gt;_</b> Terminal <small id="width"></small></h2>
+      <pre id="terminal" tabindex="0" aria-label="Terminal output"></pre>
+    </section>
+  </div>
+  <div id="transport">
+    <button id="play" title="Play or pause (Space)">Replay</button>
+    <button id="prev" aria-label="Previous frame" title="Previous frame (←)">❮</button>
+    <button id="next" aria-label="Next frame" title="Next frame (→)">❯</button>
+    <input id="seek" type="range" min="0" aria-label="Frame">
+    <output id="position" for="seek"></output>
+    <select id="speed" aria-label="Playback speed">
+      <option value=".25">0.25×</option><option value=".5">0.5×</option>
+      <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+    </select>
+  </div>
+</main>
+<footer><span id="status"></span><span id="detail"></span></footer>
+<noscript>Enable JavaScript to play this recording.</noscript>
+<script id="data" type="application/json"><!-- recording --></script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const {width, delay, frames} = JSON.parse(el("data").textContent);
+const last = frames.length - 1;
+el("width").textContent = width + " cols";
+el("screen").style.setProperty("--cols", width);
+el("seek").max = last;
+
+// Interpret only terminal styles. Captured content always becomes text nodes.
+function color(n) {
+  if (n < 16) return ["#17232e","#ff7671","#75dea2","#ffcb69","#7fb7ff","#dda0ff","#7ce5de","#dee7ef",
+                      "#859aa7","#ff9c94","#9af3ab","#ffe185","#91caff","#efc4ff","#84f8f5","#fff"][n];
+  if (n >= 232) return "hsl(0 0% " + (8 + (n - 232) * 10) / 2.55 + "%)";
+  n -= 16;
+  const cube = [0,95,135,175,215,255];
+  return "rgb(" + [Math.floor(n/36), Math.floor(n/6)%6, n%6].map(i => cube[i]).join(",") + ")";
+}
+
+function paint(screen) {
+  const nodes = document.createDocumentFragment();
+  let style = {}, start = 0;
+  function append(text) {
+    if (!text) return;
+    const span = document.createElement("span");
+    span.textContent = text;
+    Object.assign(span.style, style);
+    nodes.append(span);
+  }
+  for (const match of screen.matchAll(/\x1b\[([0-9;]*)m/g)) {
+    append(screen.slice(start, match.index));
+    start = match.index + match[0].length;
+    const codes = match[1].split(";").map(Number);
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i];
+      if (c === 0) style = {};
+      if (c === 1) style.fontWeight = "bold";
+      if (c === 2) style.opacity = ".7";
+      if (c === 3) style.fontStyle = "italic";
+      if (c === 4) style.textDecoration = "underline";
+      if (c === 7) [style.color, style.backgroundColor] = [style.backgroundColor || "#101a21", style.color || "#e8f0f4"];
+      if (c >= 30 && c <= 37) style.color = color(c-30);
+      if (c >= 90 && c <= 97) style.color = color(c-82);
+      if (c === 38 || c === 48) {
+        const key = c === 38 ? "color" : "backgroundColor";
+        const mode = codes[++i];
+        if (mode === 5) style[key] = color(codes[++i]);
+        if (mode === 2) {
+          style[key] = "rgb(" + codes.slice(i+1,i+4).join(",") + ")";
+          i += 3;
+        }
+      }
+    }
+  }
+  append(screen.slice(start));
+  el("terminal").replaceChildren(nodes);
+}
+
+// Map line endings to feed boundaries, including chunks that span several lines.
+const encoder = new TextEncoder();
+let length = 0, bytes = 0;
+for (const [i, frame] of frames.entries()) {
+  length += frame.chunk.length;
+  bytes += encoder.encode(frame.chunk).length;
+  frame.end = length;
+  frame.bytes = bytes;
+  frame.screen ??= frames[i-1].screen;
+}
+el("screen").style.setProperty("--rows", frames[last].screen.split("\n").length);
+const lines = frames.map(f => f.chunk).join("").split("\n");
+if (lines.length > 1 && !lines.at(-1)) lines.pop();
+let offset = 0, target = 0;
+const rows = lines.map((line, index) => {
+  const start = offset;
+  offset += line.length + 1;
+  while (target < last && frames[target].end < offset) target++;
+  const button = document.createElement("button");
+  button.className = "line";
+  button.title = "Seek to line " + (index+1);
+  const code = document.createElement("span");
+  button.append(code);
+  const endFrame = index === lines.length-1 ? last : target;
+  // A chunk can also contain the start of the next line. Keep the
+  // selected line highlighted while paused on its completion frame.
+  button.onclick = () => seek(endFrame, index);
+  el("source").append(button);
+  return {button, code, start, line};
+});
+
+function highlight(row, end) {
+  const {line, start, code} = row;
+  const text = line.slice(0, Math.max(0, end-start));
+  code.replaceChildren();
+  const tokens = /"(?:[^"\\]|\\.)*"?|@?\b\w+(?=\()|\b\d+(\.\d+)?\b/g;
+  let pos = 0;
+  for (const match of text.matchAll(tokens)) {
+    const token = document.createElement("span");
+    token.textContent = match[0];
+    token.className = match[0][0] === '"' ? "str" : /^\d/.test(match[0]) ? "num" : "fn";
+    code.append(text.slice(pos, match.index), token);
+    pos = match.index + match[0].length;
+  }
+  const rest = document.createElement("span");
+  rest.className = "future";
+  rest.textContent = line.slice(text.length);
+  code.append(text.slice(pos), rest);
+}
+
+let index = last, active = 0, highlighted = 0, timer;
+const play = el("play");
+function followSource() {
+  const line = rows[highlighted].button;
+  const pane = el("source");
+  const top = line.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  if (top < 0 || top + line.offsetHeight > pane.clientHeight) pane.scrollTop += top - pane.clientHeight / 3;
+}
+window.addEventListener("resize", followSource);
+
+function show(i, selectedLine) {
+  const previous = index;
+  index = i;
+  const f = frames[i];
+  if (i === last || f.screen !== frames[previous].screen) paint(f.screen);
+  const old = active;
+  while (active > 0 && rows[active].start >= f.end) active--;
+  while (active+1 < rows.length && rows[active+1].start < f.end) active++;
+  rows[highlighted].button.removeAttribute("aria-current");
+  for (let n = Math.min(old, active); n <= Math.max(old, active); n++) highlight(rows[n], f.end);
+  highlighted = selectedLine ?? active;
+  rows[highlighted].button.setAttribute("aria-current", "true");
+  if (old !== active || selectedLine !== undefined) followSource();
+  el("seek").value = i;
+  el("position").textContent = (i+1) + " / " + frames.length;
+  el("prev").disabled = i === 0;
+  el("next").disabled = i === last;
+  el("statements").textContent = f.statements + (f.statements === 1 ? " statement" : " statements");
+  el("bytes").textContent = f.bytes.toLocaleString() + " bytes";
+  const issues = (f.errors || []).map(e => [e.Code, e.Message, e.Hint].filter(Boolean).join(" · "));
+  if (f.unresolved) issues.push("Unresolved: " + f.unresolved.join(", "));
+  el("status").classList.toggle("problem", issues.length > 0 || (i === last && !!f.incomplete));
+  el("status").textContent = f.incomplete ? "Partial input" : i === last ? "Finished" : "Streaming";
+  el("detail").textContent = issues.join("\n") || (i === last ? "No parse errors" : "");
+  if (i === last) stop();
+}
+
+function stop() {
+  clearTimeout(timer);
+  timer = undefined;
+  play.textContent = index === last ? "Replay" : "Play";
+  play.classList.remove("playing");
+  play.disabled = last === 0;
+}
+function seek(i, selectedLine) {
+  show(Math.min(last, Math.max(0, i)), selectedLine);
+  stop();
+}
+function schedule() {
+  timer = setTimeout(() => {
+    show(index+1);
+    if (index < last) schedule();
+  }, Math.max(8, delay / Number(el("speed").value)));
+}
+play.onclick = () => {
+  if (timer !== undefined) return stop();
+  if (index === last) show(0);
+  play.textContent = "Pause";
+  play.classList.add("playing");
+  schedule();
+};
+el("speed").onchange = () => {
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    schedule();
+  }
+};
+el("seek").oninput = event => seek(Number(event.target.value));
+el("prev").onclick = () => seek(index-1);
+el("next").onclick = () => seek(index+1);
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.target.matches("input,select")) return;
+  if (event.key === "ArrowLeft") seek(index-1);
+  else if (event.key === "ArrowRight") seek(index+1);
+  else if (event.key === " " && !event.target.matches("button")) play.click();
+  else return;
+  event.preventDefault();
+});
+show(last);
+</script>
+</html>

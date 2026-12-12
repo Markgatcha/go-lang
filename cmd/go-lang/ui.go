@@ -52,6 +52,7 @@ func writeDemos(w io.Writer) {
 	fmt.Fprintln(w, "Built-in demos:")
 	fmt.Fprintln(w, "  signup      sign-up form (default)")
 	fmt.Fprintln(w, "  dashboard   KPIs, tabs, table, bar chart, slider")
+	fmt.Fprintln(w, "  solar       switch weather to recalculate generation and grid demand")
 	fmt.Fprintln(w, "  repos       reactive $variables + @Filter/@Sort table")
 	fmt.Fprintln(w, "  live        live Query via -live URL (stdlib HTTP host tool)")
 	fmt.Fprintln(w, "  liveboard   github + weather + hacker news + xkcd image (needs -tools)")
@@ -135,7 +136,7 @@ func writeElementOutline(b *strings.Builder, e *oui.Element, depth int) {
 // exitWithSummary prints the summary line (and inspection report when
 // requested) and exits with the summary status code.
 func exitWithSummary(result *oui.Result, bytes int, inspect bool, htmlPath string, jsonOut bool) {
-	code := summary(result, bytes)
+	code := summary(os.Stdout, result, bytes)
 	if inspect {
 		fmt.Print(formatInspect(result, bytes))
 	}

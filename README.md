@@ -13,8 +13,6 @@ title = TextContent("Launch week")
 chart = BarChart(["Mon", "Tue"], [Series("Signups", [42, 67])])
 ```
 
-↓ streamed into the terminal, live ↓
-
 Built for Burn The Chat (OpenUI Buildathon), Track 1: Renderer.
 
 **59/59** upstream Level-1 conformance fixtures · **12/12** Level-2 interaction cases · **87 components (all 82 upstream standard)** · **zero dependencies** (Go standard library only) · single binary · terminal, HTML, and JSON output
@@ -43,13 +41,34 @@ go install github.com/Markgatcha/go-lang/cmd/go-lang@latest
 ### Try it in 30 seconds
 
 ```bash
+go run ./cmd/go-lang -demo solar -ui          # switch forecasts with Tab and Enter
 go run ./cmd/go-lang -demo dashboard          # KPIs, tabs, table, charts
 go run ./cmd/go-lang -demo liveboard -tools   # every built-in live tool in one program
 go run ./cmd/go-lang -demo gallery            # every terminal-library component
 ```
 
 
-More demos:
+### Share a stream as an offline replay
+
+```bash
+go run ./cmd/go-lang -demo solar -width 52 -color -replay solar.html
+```
+
+Open `solar.html` in a browser and press **Replay**. Watch the forecast
+fill in as the readings arrive. Click a source line to jump to its frame,
+drag the timeline, or use the arrow keys to inspect individual chunks.
+The player shows the terminal output, unresolved references and parser
+hints at each step. It opens on the finished frame.
+
+Record a `-demo`, `-file`, `-stdin` or `-sse` stream. Each replay includes
+the source and rendered output, including any displayed tool data.
+Playback runs entirely offline at a fixed pace. Use `-delay-ms` to set
+the interval per chunk (45 ms by default, 450 ms for stdin lines) or
+change speed in the player. Use `-replay -` for HTML on stdout.
+Recordings are limited to 20,000 frames including finalization and
+24 MiB of frame data. For tall screens, `-max-lines` reduces output size.
+
+### More demos
 
 ```bash
 go run ./cmd/go-lang -demo repos       # reactive $variables + @Filter/@Sort table
@@ -89,7 +108,7 @@ The demo honors `NO_COLOR` and `TERM=dumb`, and auto-detects width from
 | Dependencies | Zero external dependencies (Go standard library only) | External Go modules (Bubble Tea, Lip Gloss, and others) | Node 22.12+ and pnpm; built on `@openuidev/lang-core` |
 | Conformance | 59/59 Level-1 fixtures, 12/12 Level-2 cases (`testdata/conformance/1.0`) | No conformance claim in its README | Runs upstream 1.0 fixtures through its `<Renderer>` (153 tests total, per its README) |
 | Components | 87 (all 82 upstream standard) | Listed by category; no upstream-standard total stated | All 82 standard components |
-| Outputs | Terminal, standalone HTML (`-html`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
+| Outputs | Terminal, standalone HTML (`-html`), offline stream replay (`-replay`), canonical JSON (`-json`) | Terminal TUI (Bubble Tea alt-screen) | Browser DOM (Solid components) |
 | Install | `go install github.com/Markgatcha/go-lang/cmd/go-lang@latest` | `git clone` + `go build ./cmd/openui-go` | `git clone` + `pnpm install` + `pnpm dev` (packages not on npm yet) |
 
 ## Why Lang

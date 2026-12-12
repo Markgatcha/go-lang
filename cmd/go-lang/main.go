@@ -8,6 +8,7 @@
 //	go run ./cmd/go-lang -file f.lang     stream-render a file
 //	go run ./cmd/go-lang -stdin           render lines arriving on stdin, live
 //	go run ./cmd/go-lang -once -file f    render a single static frame
+//	go run ./cmd/go-lang -demo dashboard -replay demo.html
 package main
 
 import (
@@ -44,14 +45,14 @@ func draw(result *oui.Result, r *oui.Renderer) {
 	drawFrame(os.Stdout, strings.Split(r.Render(result), "\n"))
 }
 
-func summary(result *oui.Result, bytes int) int {
+func summary(out io.Writer, result *oui.Result, bytes int) int {
 	stmts := 0
 	var errs []oui.Error
 	if result != nil {
 		stmts = result.Statements
 		errs = result.Errors
 	}
-	fmt.Printf("[go-lang] %d statements, %d bytes, %d parse errors\n", stmts, bytes, len(errs))
+	fmt.Fprintf(out, "[go-lang] %d statements, %d bytes, %d parse errors\n", stmts, bytes, len(errs))
 	for _, e := range errs {
 		fmt.Fprintf(os.Stderr, "parse error: %s %s %s\n", e.Code, e.Component, e.Message)
 	}
@@ -64,18 +65,19 @@ func summary(result *oui.Result, bytes int) int {
 func main() {
 	var (
 		file             = flag.String("file", "", "OpenUI Lang source file")
-		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard or gallery")
+		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery or solar")
 		stdin            = flag.Bool("stdin", false, "stream-render from stdin")
 		once             = flag.Bool("once", false, "render one static frame (no animation)")
 		width            = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
 		noColor          = flag.Bool("no-color", false, "disable ANSI colors")
-		delay            = flag.Int("delay-ms", 18, "delay between streamed chunks (animated mode)")
+		delay            = flag.Int("delay-ms", 18, "milliseconds per chunk (replay defaults to 45, or 450 for stdin)")
 		inspect          = flag.Bool("inspect", false, "print parse inspection after rendering")
 		listDemos        = flag.Bool("list", false, "list built-in demos and example files")
 		maxLines         = flag.Int("max-lines", 0, "truncate rendered output to N lines (0 = unlimited)")
 		colorForce       = flag.Bool("color", false, "force color even when NO_COLOR is set or TERM=dumb")
 		tour             = flag.Bool("tour", false, "cycle focus through interactive elements (accessibility tour)")
 		htmlPath         = flag.String("html", "", "write standalone HTML rendering to path (or - for stdout)")
+		replayPath       = flag.String("replay", "", "export a standalone HTML stream player to path (or - for stdout)")
 		jsonOut          = flag.Bool("json", false, "print the result as JSON after rendering")
 		liveURL          = flag.String("live", "", "fetch live JSON from URL for every Query tool in the source (stdlib HTTP, no API key)")
 		toolsFlag        = flag.Bool("tools", false, "register built-in live tools (github_repos, open_meteo, xkcd_latest, hackernews_top)")
@@ -92,6 +94,7 @@ func main() {
 		fmt.Fprintf(out, "Examples:\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo repos -width 96\n")
+		fmt.Fprintf(out, "  go run ./cmd/go-lang -demo dashboard -replay demo.html\n")
 		fmt.Fprintf(out, "  go run ./cmd/go-lang -file examples/dashboard.lang -once\n")
 		fmt.Fprintf(out, "  cat examples/signup.lang | go run ./cmd/go-lang -stdin\n\n")
 		flag.PrintDefaults()
@@ -140,56 +143,87 @@ func main() {
 		fmt.Fprintln(os.Stderr, "go-lang: -tour needs a -demo or -file source, not stdin")
 		os.Exit(2)
 	}
+	var recording *replay
+	if *replayPath != "" {
+		if *once || *interactive || *tour || *htmlPath != "" || *jsonOut || *inspect {
+			fmt.Fprintln(os.Stderr, "go-lang: -replay is a streaming export; omit -once, -ui, -tour, -html, -json and -inspect")
+			os.Exit(2)
+		}
+		// Use portable text/half-block images in the browser.
+		os.Setenv("GO_LANG_KITTY", "0")
+		os.Setenv("GO_LANG_SIXEL", "0")
+		recording = &replay{}
+		if !visited["delay-ms"] {
+			*delay = 45
+			if *stdin {
+				*delay = 450 // stdin supplies whole lines
+			}
+		}
+	}
+
+	// All sources share the same feed and finalization path. Record from
+	// the actual parser snapshots so playback never has to re-run tools.
+	external := *stdin || *sseURL != ""
+	var prevRoot *oui.Element
+	bytes := 0
+	show := func(chunk string, result *oui.Result, final bool) {
+		if recording != nil {
+			if err := recording.add(chunk, renderer.Render(result), result); err != nil {
+				fmt.Fprintln(os.Stderr, "go-lang: replay:", err)
+				os.Exit(1)
+			}
+			return
+		}
+		if external && result.Root == prevRoot {
+			return
+		}
+		if result.Root != nil || (final && !external) {
+			draw(result, renderer)
+			prevRoot = result.Root
+		}
+	}
+	feed := func(chunk string) {
+		bytes += len(chunk)
+		show(chunk, parser.Feed(chunk), false)
+	}
+	finish := func() {
+		result := parser.Finish()
+		show("", result, true)
+		if recording != nil {
+			if err := recording.save(*replayPath, renderer.Width, *delay); err != nil {
+				fmt.Fprintln(os.Stderr, "go-lang: replay:", err)
+				os.Exit(1)
+			}
+			os.Exit(summary(os.Stderr, result, bytes))
+		}
+		exitWithSummary(result, bytes, *inspect, *htmlPath, *jsonOut)
+	}
 	if *stdin {
 		scanner := bufio.NewScanner(os.Stdin)
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		bytes := 0
-		var prevRoot *oui.Element
-		var result *oui.Result
 		for scanner.Scan() {
-			line := scanner.Text() + "\n"
-			bytes += len(line)
-			result = parser.Feed(line)
-			if result.Root != nil && result.Root != prevRoot {
-				draw(result, renderer)
-				prevRoot = result.Root
-			}
+			feed(scanner.Text() + "\n")
 		}
-		result = parser.Finish()
-		if result.Root != nil && result.Root != prevRoot {
-			draw(result, renderer)
+		if err := scanner.Err(); err != nil {
+			fmt.Fprintln(os.Stderr, "go-lang: stdin:", err)
+			os.Exit(1)
 		}
-		exitWithSummary(result, bytes, *inspect, *htmlPath, *jsonOut)
+		finish()
 		return
 	}
-
 	if *sseURL != "" {
 		body, err := oui.OpenSSE(*sseURL)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "go-lang:", err)
 			os.Exit(2)
 		}
-		bytes := 0
-		var prevRoot *oui.Element
-		var result *oui.Result
-		err = oui.PipeSSE(body, func(text string) {
-			bytes += len(text)
-			result = parser.Feed(text)
-			if result.Root != nil && result.Root != prevRoot {
-				draw(result, renderer)
-				prevRoot = result.Root
-			}
-		})
+		err = oui.PipeSSE(body, feed)
 		body.Close()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "go-lang: sse:", err)
 			os.Exit(1)
 		}
-		result = parser.Finish()
-		if result.Root != nil && result.Root != prevRoot {
-			draw(result, renderer)
-		}
-		exitWithSummary(result, bytes, *inspect, *htmlPath, *jsonOut)
+		finish()
 		return
 	}
 
@@ -204,6 +238,8 @@ func main() {
 		src = b
 	case strings.EqualFold(*demo, "dashboard"):
 		src = oui.DashboardExample
+	case strings.EqualFold(*demo, "solar"):
+		src = oui.SolarExample
 	case strings.EqualFold(*demo, "repos"):
 		src = oui.ReposExample
 	case strings.EqualFold(*demo, "live"):
@@ -273,21 +309,15 @@ func main() {
 	// they have so far (the engine auto-closes open brackets).
 	runes := []rune(string(src))
 	const step = 6
-	var result *oui.Result
 	for i := 0; i < len(runes); i += step {
 		j := i + step
 		if j > len(runes) {
 			j = len(runes)
 		}
-		result = parser.Feed(string(runes[i:j]))
-		if result.Root != nil {
-			draw(result, renderer)
-		}
-		if *delay > 0 {
+		feed(string(runes[i:j]))
+		if recording == nil && *delay > 0 {
 			time.Sleep(time.Duration(*delay) * time.Millisecond)
 		}
 	}
-	result = parser.Finish()
-	draw(result, renderer)
-	exitWithSummary(result, len(src), *inspect, *htmlPath, *jsonOut)
+	finish()
 }

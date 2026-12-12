@@ -10,7 +10,7 @@ import (
 // It returns an error for any other shell.
 //
 // The scripts complete flag names, the built-in demo names for -demo,
-// the supported shells for -completions, and file paths for -file/-html.
+// the supported shells for -completions, and file paths for -file/-html/-replay.
 // Usage (once main wires the -completions flag):
 //
 //	go run ./cmd/go-lang -completions bash > go-lang.bash
@@ -33,8 +33,8 @@ const bashCompletion = `# bash completion for go-lang
 # Print with: go run ./cmd/go-lang -completions bash
 _go_lang_complete() {
     local cur prev flags demos shells
-    flags="-color --color -completions --completions -delay-ms --delay-ms -demo --demo -file --file -h --help -help -html --html -inspect --inspect -json --json -list --list -live --live -max-lines --max-lines -no-color --no-color -once --once -sse --sse -stdin --stdin -tools --tools -tour --tour -trace --trace -ui --ui -width --width"
-    demos="signup dashboard repos live liveboard gallery"
+    flags="-color --color -completions --completions -delay-ms --delay-ms -demo --demo -file --file -h --help -help -html --html -inspect --inspect -json --json -list --list -live --live -max-lines --max-lines -no-color --no-color -once --once -replay --replay -sse --sse -stdin --stdin -tools --tools -tour --tour -trace --trace -ui --ui -width --width"
+    demos="signup dashboard repos live liveboard gallery solar"
     shells="bash zsh fish"
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
@@ -50,7 +50,7 @@ _go_lang_complete() {
             -completions|--completions)
                 COMPREPLY=( $(compgen -P "${flagname}=" -W "$shells" -- "$value") )
                 ;;
-            -file|--file|-html|--html)
+            -file|--file|-html|--html|-replay|--replay)
                 COMPREPLY=( $(compgen -P "${flagname}=" -f -- "$value") )
                 ;;
             *)
@@ -70,7 +70,7 @@ _go_lang_complete() {
             COMPREPLY=( $(compgen -W "$shells" -- "$cur") )
             return 0
             ;;
-        -file|--file|-html|--html)
+        -file|--file|-html|--html|-replay|--replay)
             COMPREPLY=( $(compgen -f -- "$cur") )
             return 0
             ;;
@@ -100,12 +100,14 @@ _go_lang() {
     _arguments \
         '-completions[print shell completion script and exit]:shell:(bash zsh fish)' \
         '--completions[print shell completion script and exit]:shell:(bash zsh fish)' \
-        '-demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery)' \
-        '--demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery)' \
+        '-demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery solar)' \
+        '--demo[built-in demo]:demo:(signup dashboard repos live liveboard gallery solar)' \
         '-file[OpenUI Lang source file]:file:_files -g "*.lang"' \
         '--file[OpenUI Lang source file]:file:_files -g "*.lang"' \
         '-html[write standalone HTML rendering to path (or - for stdout)]:html:_files' \
         '--html[write standalone HTML rendering to path (or - for stdout)]:html:_files' \
+        '-replay[export an offline stream player]:html:_files' \
+        '--replay[export an offline stream player]:html:_files' \
         '-width[terminal width in columns (0 = auto: COLUMNS env or 72)]:width:' \
         '--width[terminal width in columns (0 = auto: COLUMNS env or 72)]:width:' \
         '-delay-ms[delay between streamed chunks (animated mode)]:milliseconds:' \
@@ -151,13 +153,14 @@ const fishCompletion = `# fish completion for go-lang
 # Fish completes the --flag forms below; Go's flag package also accepts
 # the single-dash forms: -completions -demo -file -stdin -once -width
 # -no-color -color -delay-ms -inspect -list -max-lines -tour -html -json
-# -live -tools -sse -ui -trace
+# -live -tools -sse -ui -trace -replay
 
 complete -c go-lang -s h -l help -f -d 'show help'
 complete -c go-lang -l completions -r -f -a 'bash zsh fish' -d 'print shell completion script and exit'
-complete -c go-lang -l demo -r -f -a 'signup dashboard repos live liveboard gallery' -d 'built-in demo'
+complete -c go-lang -l demo -r -f -a 'signup dashboard repos live liveboard gallery solar' -d 'built-in demo'
 complete -c go-lang -l file -r -d 'OpenUI Lang source file'
 complete -c go-lang -l html -r -d 'write standalone HTML rendering to path (or - for stdout)'
+complete -c go-lang -l replay -r -d 'export an offline stream player (or - for stdout)'
 complete -c go-lang -l width -r -f -d 'terminal width in columns (0 = auto: COLUMNS env or 72)'
 complete -c go-lang -l delay-ms -r -f -d 'delay between streamed chunks (animated mode)'
 complete -c go-lang -l max-lines -r -f -d 'truncate rendered output to N lines (0 = unlimited)'
