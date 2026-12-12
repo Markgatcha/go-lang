@@ -49,10 +49,10 @@ const (
 
 // token is one lexical token. pos is its byte offset in the source.
 type token struct {
-	kind tokenKind
 	text string
 	num  float64
 	pos  int
+	kind tokenKind
 	// bad marks a number the lexer could not read, such as a dangling
 	// exponent: it is not a usable number.
 	bad bool

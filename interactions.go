@@ -451,7 +451,6 @@ func (s *Session) seededEvaluator() *evaluator {
 		streaming: false,
 		visiting:  map[string]bool{},
 		memo:      map[string]any{},
-		reached:   map[string]bool{},
 		seenUnres: map[string]bool{},
 		seenErrs:  map[errorKey]bool{},
 		dynMemo:   map[string]bool{},

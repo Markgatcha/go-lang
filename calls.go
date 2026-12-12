@@ -28,7 +28,10 @@ func (e *evaluator) component(n *node, valPos bool) any {
 		if p.Bindable && n.kids[i].kind == nState {
 			next = &Binding{Name: n.kids[i].name}
 		} else {
-			next = e.validate(e.eval(n.kids[i], true), p.Schema, n.name, "/"+p.Name)
+			next = e.eval(n.kids[i], true)
+			if p.Schema != nil {
+				next = e.validate(next, p.Schema, n.name, "/"+p.Name)
+			}
 		}
 		if next == invalid {
 			if next = resolveInvalid(p.Required, p.Default, p.HasDefault); next == invalid {
@@ -314,7 +317,6 @@ func (e *evaluator) step(n *node) any {
 		if st.kind != stmtQuery && st.kind != stmtMutation {
 			return &Plan{}
 		}
-		e.reached[name] = true
 		return &Plan{Steps: []Step{{Name: "Run", Args: []any{name}}}}
 	case "ToAssistant":
 		if len(n.kids) == 0 {

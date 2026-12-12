@@ -51,7 +51,6 @@ type evaluator struct {
 	reading int
 	reads   [][]string
 
-	reached    map[string]bool
 	unresolved []string
 	seenUnres  map[string]bool
 	errs       []Error
@@ -122,7 +121,6 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 		streaming: incomplete,
 		visiting:  map[string]bool{},
 		memo:      map[string]any{},
-		reached:   map[string]bool{},
 		seenUnres: map[string]bool{},
 		seenErrs:  map[errorKey]bool{},
 		dynMemo:   map[string]bool{},
@@ -172,10 +170,7 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 		res.State = append(res.State, StateVar{Name: name, Value: v})
 	}
 
-	// Queries and mutations: their arguments are evaluated here so the
-	// statements they reference count as reached, and to see which other
-	// queries they read.
-	e.reads = make([][]string, 0, 4)
+	// Evaluate query and mutation arguments to track dependencies.
 	for _, name := range prog.order {
 		st := prog.stmts[name]
 		if st.kind != stmtQuery && st.kind != stmtMutation {
@@ -208,7 +203,6 @@ func evaluateProgram(prog *program, lib *Library, cfg *evalConfig, incomplete bo
 	entryID, fallback := pickEntry(prog, lib)
 	if entryID != "" {
 		e.current = entryID
-		e.reached[entryID] = true
 		res.Root, _ = e.ref(entryID).(*Element)
 	} else {
 		e.current = "root"
@@ -400,7 +394,6 @@ func (e *evaluator) ref(name string) any {
 		e.addUnresolved(name)
 		return none
 	}
-	e.reached[name] = true
 	switch st.kind {
 	case stmtQuery:
 		if e.reading >= 0 {

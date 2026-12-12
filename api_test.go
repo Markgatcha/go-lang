@@ -9,6 +9,37 @@ import (
 	golang "github.com/Markgatcha/go-lang"
 )
 
+func TestStreamFirstFencedFrame(t *testing.T) {
+	frame := "```openui\nroot = TextContent(\"Dashboard\")\n```\n" +
+		"```openui-js\nroot = TextContent(\"Other language\")\n```\n"
+	p := golang.NewParser(golang.TerminalLibrary())
+	for _, result := range []*golang.Result{p.Feed(frame), p.Finish(), p.Set(frame, true)} {
+		if result.Root.String("text") != "Dashboard" || result.Statements != 1 {
+			t.Fatalf("unexpected fenced result: %+v", result)
+		}
+	}
+}
+
+func TestObjectIndexKeepsOrder(t *testing.T) {
+	obj := golang.NewObject()
+	keys := strings.Fields("a b c d e f g h i j k l")
+	for i, key := range keys {
+		obj.Set(key, i)
+	}
+	obj.Delete("b")
+	obj.Set("h", 99)
+	obj.Set("b", nil)
+	if !slices.Equal(obj.Keys(), strings.Fields("a c d e f g h i j k l b")) {
+		t.Fatalf("key order changed: %v", obj.Keys())
+	}
+	for key, value := range obj.All() {
+		got, ok := obj.Get(key)
+		if !ok || got != value {
+			t.Fatalf("Get(%q) = %v, %t, want %v", key, got, ok, value)
+		}
+	}
+}
+
 func TestStreamSplitStateName(t *testing.T) {
 	p := golang.NewParser(golang.TerminalLibrary())
 	r := p.Feed("title = \"Next train\"\nroot = TextContent($depart")

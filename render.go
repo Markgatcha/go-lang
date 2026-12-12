@@ -356,7 +356,6 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 	if r.targets != nil && e != nil && isFocusableType(e.Type) {
 		// Private CSI markers survive zero-width layout operations and
 		// cannot be mistaken for 256-color foreground sequences.
-		marker := fmt.Sprintf("\x1b[?%dz", len(r.targets))
 		if len(lines) == 0 {
 			lines = []string{""}
 		}
@@ -364,10 +363,18 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 		for _, line := range lines {
 			span.col1 = max(span.col1, visLen(line))
 		}
-		r.targets = append(r.targets, span)
-		lines[0] = marker + lines[0]
+		lines[0] = r.markTarget(lines[0], span)
 	}
 	return lines
+}
+
+func (r *Renderer) markTarget(line string, span hitSpan) string {
+	if r.targets == nil {
+		return line
+	}
+	id := len(r.targets)
+	r.targets = append(r.targets, span)
+	return markerPrefix + strconv.Itoa(id) + "z" + line
 }
 
 func (r *Renderer) renderElementBody(e *Element, width int) []string {
@@ -641,7 +648,7 @@ func (r *Renderer) stackLines(children []*Element, width int, dir string, gap in
 	if dir == "row" {
 		return r.rowLines(children, width, gap)
 	}
-	var lines []string
+	lines := make([]string, 0, len(children)*(1+gap))
 	for i, ch := range children {
 		bl := r.renderElement(ch, width)
 		if i > 0 {
@@ -747,22 +754,6 @@ func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []strin
 	if padding < 0 {
 		padding = 0
 	}
-	if borderStyle == "" && padding == 0 {
-		// Legacy path: byte-identical to the historical rendering,
-		// normal corners colored with borderCode.
-		code := borderCode(variant)
-		innerW := width - 4
-		if innerW < 6 {
-			return r.stackLines(e.Elements("children"), width, dir, gap)
-		}
-		inner := r.stackLines(e.Elements("children"), innerW, dir, gap)
-		lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
-		for _, cl := range inner {
-			lines = append(lines, r.styled("│", code)+" "+fitVis(cl, innerW)+" "+r.styled("│", code))
-		}
-		lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
-		return lines
-	}
 	// Opt-in bordered path: border="rounded"|"normal"|"double"
 	// selects the corner and edge glyphs and colors them with
 	// borderCodeFor; padding adds extra inner horizontal padding
@@ -791,12 +782,21 @@ func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []strin
 	}
 	contentW := innerW - 2*padding
 	inner := r.stackLines(e.Elements("children"), contentW, dir, gap)
-	pad := strings.Repeat(" ", padding)
-	lines := []string{r.styled(tl+strings.Repeat(horiz, innerW+2)+tr, code)}
+	pad := strings.Repeat(" ", padding+1)
+	edge := r.styled(vert, code)
+	bar := strings.Repeat(horiz, innerW+2)
+	spaces := strings.Repeat(" ", contentW)
+	lines := make([]string, 0, len(inner)+2)
+	lines = append(lines, r.styled(tl+bar+tr, code))
 	for _, cl := range inner {
-		lines = append(lines, r.styled(vert, code)+" "+pad+fitVis(cl, contentW)+pad+" "+r.styled(vert, code))
+		extra := contentW - visLen(cl)
+		if extra < 0 {
+			cl = truncVis(cl, contentW)
+			extra = 0
+		}
+		lines = append(lines, edge+pad+cl+spaces[:extra]+pad+edge)
 	}
-	lines = append(lines, r.styled(bl+strings.Repeat(horiz, innerW+2)+br, code))
+	lines = append(lines, r.styled(bl+bar+br, code))
 	return lines
 }
 

@@ -498,7 +498,7 @@ func (p *Parser) Set(text string, complete bool) *Result {
 	p.raw = nil
 	p.scanned = 0
 	p.fenced = false
-	p.stripped = nil
+	p.stripped.Reset()
 	p.mark = 0
 	p.quote = 0
 	p.prefix = ""

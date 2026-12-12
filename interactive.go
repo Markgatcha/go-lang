@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -684,7 +683,7 @@ type hitSpan struct {
 	col0, col1 int
 }
 
-var spanMarkerRe = regexp.MustCompile("\x1b\\[\\?(\\d+)z")
+const markerPrefix = "\x1b[?"
 
 // computeHitMap renders result with span markers and maps screen
 // rows/columns to focusable elements. Returned lines have markers
@@ -703,18 +702,29 @@ func computeHitMapTyped(result *Result, width int, color bool, focus int, typed 
 	lines := r.renderLines(result)
 	spans := make([]hitSpan, 0, len(r.targets))
 	for row, line := range lines {
-		matches := spanMarkerRe.FindAllStringSubmatchIndex(line, -1)
-		if len(matches) == 0 {
-			continue
-		}
 		var clean strings.Builder
 		start, col := 0, 0
-		for _, m := range matches {
-			prefix := line[start:m[0]]
+		for pos := 0; pos < len(line); {
+			offset := strings.Index(line[pos:], markerPrefix)
+			if offset < 0 {
+				break
+			}
+			pos += offset
+			digits := pos + len(markerPrefix)
+			end := digits
+			for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+				end++
+			}
+			if end == digits || end == len(line) || line[end] != 'z' {
+				pos = end
+				continue
+			}
+			prefix := line[start:pos]
 			clean.WriteString(prefix)
 			col += visLen(prefix)
-			start = m[1]
-			idx, err := strconv.Atoi(line[m[2]:m[3]])
+			pos = end + 1
+			start = pos
+			idx, err := strconv.Atoi(line[digits:end])
 			if err != nil || idx >= len(r.targets) {
 				continue
 			}
@@ -723,8 +733,14 @@ func computeHitMapTyped(result *Result, width int, color bool, focus int, typed 
 			target.col0, target.col1 = col, min(col+target.col1, width)
 			spans = append(spans, target)
 		}
-		clean.WriteString(line[start:])
-		lines[row] = clean.String()
+		if start > 0 {
+			if clean.Len() == 0 {
+				lines[row] = line[start:]
+			} else {
+				clean.WriteString(line[start:])
+				lines[row] = clean.String()
+			}
+		}
 	}
 	return lines, spans
 }

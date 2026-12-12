@@ -92,7 +92,7 @@ type Parser struct {
 	fenced bool
 	// stripped holds raw[:mark] with the comments removed, whole lines
 	// only; quote is the string state at mark.
-	stripped []byte
+	stripped strings.Builder
 	mark     int
 	quote    byte
 
@@ -250,6 +250,9 @@ func (p *Parser) evaluate(final bool) *Result {
 // laid over them. It returns nil when there is no statement at all.
 func (p *Parser) read(final bool) (*program, string, bool) {
 	var stable, tail string
+	if !p.fenced {
+		p.checkFence()
+	}
 	if p.fenced {
 		stable = prepare(string(p.raw))
 		if !strings.HasPrefix(stable, p.prefix) {
@@ -260,9 +263,6 @@ func (p *Parser) read(final bool) (*program, string, bool) {
 		}
 		tail = ""
 	} else {
-		if !final {
-			p.checkFence()
-		}
 		stable, tail = p.strip(final)
 	}
 	var sc scanner
@@ -363,23 +363,23 @@ func (p *Parser) strip(final bool) (stable, tail string) {
 		if nl < 0 {
 			break
 		}
-		p.stripped = append(p.stripped, stripCommentLine(string(raw[p.mark:p.mark+nl]), &p.quote)...)
-		p.stripped = append(p.stripped, '\n')
+		p.stripped.WriteString(stripCommentLine(string(raw[p.mark:p.mark+nl]), &p.quote))
+		p.stripped.WriteByte('\n')
 		p.mark += nl + 1
 	}
 	rest := raw[p.mark:]
 	if len(rest) == 0 {
-		return string(p.stripped), ""
+		return p.stripped.String(), ""
 	}
 	quote := p.quote
 	tail = stripCommentLine(string(rest), &quote)
 	if final {
-		p.stripped = append(p.stripped, tail...)
+		p.stripped.WriteString(tail)
 		p.mark = len(raw)
 		p.quote = quote
 		tail = ""
 	}
-	return string(p.stripped), tail
+	return p.stripped.String(), tail
 }
 
 // slice returns text[start:end] of text held in two parts.
