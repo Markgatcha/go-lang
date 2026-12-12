@@ -1,0 +1,15 @@
+root = Stack([header, filters, board, summary, clear], "column", 1)
+header = CardHeader("CENTRAL / DEPARTURES", "Saturday 09:00   /   Sample timetable")
+$query = ""
+$sort = "time"
+filters = Stack([search, order], "row", 2)
+search = FormControl("Destination", Input("city", "Try Bay or Park", "text", null, $query))
+order = FormControl("Sort by", Select("order", [SelectItem("time", "Departure"), SelectItem("fare", "Fare"), SelectItem("mins", "Travel time")], null, null, $sort))
+trains = [{time: "09:04", city: "North Park", mins: 28, fare: 8}, {time: "09:12", city: "Bay Point", mins: 32, fare: 7}, {time: "09:19", city: "Old Town", mins: 11, fare: 4}, {time: "09:26", city: "West Bay", mins: 24, fare: 5}, {time: "09:30", city: "North Park", mins: 16, fare: 12}, {time: "09:42", city: "Bay Point", mins: 18, fare: 9}]
+matches = @Filter(trains, "city", "contains", $query)
+rows = @Sort(matches, $sort, "asc")
+count = @Count(rows)
+schedule = Table([Col("Departs", rows.time), Col("To", rows.city), Col("Minutes", rows.mins, "number"), Col("Fare ($)", rows.fare, "number")])
+board = count > 0 ? schedule : Callout("warning", "No trains found", "Check capitalization or clear the search.")
+summary = count > 0 ? Stack([Metric("Trains", count), Metric("Fastest", @Min(rows.mins) + " min"), Metric("Lowest fare", "$" + @Min(rows.fare))], "row", 2) : TextContent("Try North Park, Bay Point, Old Town or West Bay.")
+clear = Button("Clear filters", @Reset($query, $sort))

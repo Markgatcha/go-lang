@@ -68,7 +68,7 @@ func summary(out io.Writer, result *oui.Result, bytes int) int {
 func main() {
 	var (
 		file             = flag.String("file", "", "OpenUI Lang source file")
-		demo             = flag.String("demo", "", "built-in demo: signup (default), dashboard, repos, live, liveboard, gallery, solar or showcase")
+		demo             = flag.String("demo", "", "built-in demo (default signup): "+strings.Join(demoNames(), ", "))
 		stdin            = flag.Bool("stdin", false, "stream-render from stdin")
 		once             = flag.Bool("once", false, "render one static frame (no animation)")
 		width            = flag.Int("width", 0, "terminal width in columns (0 = auto: COLUMNS env or 72)")
@@ -252,33 +252,19 @@ func main() {
 	}
 
 	var src []byte
-	switch {
-	case *file != "":
+	if *file != "" {
 		b, err := os.ReadFile(*file)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "go-lang:", err)
 			os.Exit(2)
 		}
 		src = b
-	case strings.EqualFold(*demo, "dashboard"):
-		src = oui.DashboardExample
-	case strings.EqualFold(*demo, "solar"):
-		src = oui.SolarExample
-	case strings.EqualFold(*demo, "repos"):
-		src = oui.ReposExample
-	case strings.EqualFold(*demo, "live"):
-		src = oui.LiveExample
-	case strings.EqualFold(*demo, "liveboard"):
-		src = oui.LiveboardExample
-	case strings.EqualFold(*demo, "gallery"):
-		src = oui.GalleryExample
-	case strings.EqualFold(*demo, "showcase"):
-		src = oui.ShowcaseExample
-	case strings.EqualFold(*demo, "signup"), *demo == "":
-		src = oui.SignupExample
-	default:
-		fmt.Fprintf(os.Stderr, "go-lang: unknown demo %q (try -list)\n", *demo)
-		os.Exit(2)
+	} else {
+		src = demoSource(*demo)
+		if src == nil {
+			fmt.Fprintf(os.Stderr, "go-lang: unknown demo %q (try -list)\n", *demo)
+			os.Exit(2)
+		}
 	}
 
 	var parseOpts []oui.Option
