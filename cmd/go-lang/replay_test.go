@@ -95,3 +95,31 @@ func TestFailedReplayPreservesDestination(t *testing.T) {
 		t.Fatalf("unexpected files: %v, %v", entries, err)
 	}
 }
+
+func TestReplayPreservesFilePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.html")
+	if err := os.WriteFile(path, []byte("previous recording"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recording replay
+	if err := recording.add("", "ready", &oui.Result{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recording.save(path, 72, 45); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("mode changed from %v to %v", before.Mode(), after.Mode())
+	}
+}

@@ -82,11 +82,19 @@ func (r *replay) save(path string, width, delay int) error {
 	}
 	// Write alongside the destination so a failed export leaves any
 	// previous recording intact and the final rename stays on one volume.
+	previous, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".go-lang-replay-*")
 	if err != nil {
 		return err
 	}
-	err = errors.Join(r.writeTo(f, width, delay), f.Close())
+	err = r.writeTo(f, width, delay)
+	if err == nil && previous != nil && previous.Mode().IsRegular() {
+		err = f.Chmod(previous.Mode().Perm())
+	}
+	err = errors.Join(err, f.Close())
 	if err == nil {
 		err = os.Rename(f.Name(), path)
 	}
