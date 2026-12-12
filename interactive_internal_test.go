@@ -146,6 +146,21 @@ reset = Button("Reset", @Reset($name, $line, $gain))
 	}
 }
 
+func TestSelectPrefersValueOverEarlierLabel(t *testing.T) {
+	src := "$choice = \"b\"\nroot = Select(\"route\", [SelectItem(\"a\", \"b\"), SelectItem(\"b\", \"Bay\"), SelectItem(\"c\", \"Park\")], null, null, $choice)\n"
+	s := NewSession(nil, src, nil)
+	screen := NewRenderer(52, false).Render(s.Result())
+	if strings.Contains(screen, "> b") || !strings.Contains(screen, "> Bay") {
+		t.Errorf("expected only the option with value b to be marked:\n%s", screen)
+	}
+	if err := s.RunInteractive(&bytes.Buffer{}, strings.NewReader("\x1b[Bq"), 52, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.State()["$choice"]; got != "c" {
+		t.Fatalf("Down selected %v, want c", got)
+	}
+}
+
 func TestInteractiveSelectAndQuitKeys(t *testing.T) {
 	lib := TerminalLibrary()
 	src := "$choice = \"a\"\nroot = Stack([sel, TextContent($choice)])\nsel = Select(\"sel\", [SelectItem(\"a\", \"A\"), SelectItem(\"b\", \"B\")], null, null, $choice)\n"

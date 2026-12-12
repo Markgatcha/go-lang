@@ -885,6 +885,21 @@ func (r *Renderer) textAreaLines(e *Element, width int, focused bool) []string {
 	return lines
 }
 
+// A label can equal another option's value. Use labels only as a
+// fallback for programs initialized with a display string.
+func (r *Renderer) selectedIndex(items []any, selected string) int {
+	labelMatch := -1
+	for i, item := range items {
+		if itemValueAny(r, item) == selected {
+			return i
+		}
+		if labelMatch < 0 && itemLabelAny(r, item) == selected {
+			labelMatch = i
+		}
+	}
+	return labelMatch
+}
+
 func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 	items := anyList(e.Get("items"))
 	selected := r.anyText(e.Get("value"))
@@ -907,6 +922,7 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 		placeholder = true
 	}
 	lines := []string{r.fieldLine(display+" v", width, placeholder, focused)}
+	selectedIndex := r.selectedIndex(items, selected)
 	for i, it := range items {
 		if i >= 5 {
 			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
@@ -915,7 +931,7 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 		label := itemLabelAny(r, it)
 		marker := "-"
 		code := "2"
-		if itemValueAny(r, it) == selected || label == selected {
+		if i == selectedIndex {
 			marker = ">"
 			code = "1"
 		}

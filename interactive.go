@@ -393,13 +393,7 @@ func (cn *interactiveCore) cycleSelect(el *Element, dir int) {
 	}
 	cur := anyTextOf(cn.fieldValue(el))
 	rdr := &Renderer{}
-	base := -1
-	for i, item := range items {
-		if itemValueAny(rdr, item) == cur || itemLabelAny(rdr, item) == cur {
-			base = i
-			break
-		}
-	}
+	base := rdr.selectedIndex(items, cur)
 	if base < 0 && dir < 0 {
 		base = 0
 	}
