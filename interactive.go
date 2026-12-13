@@ -207,8 +207,21 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	r.cursor = cn.cursor
 	r.controls = []*Element{}
 	lines, spans := r.hitMap(cn.s.Result())
-	if *focus > 0 && *focus >= len(r.controls) {
-		*focus = max(0, len(r.controls)-1)
+	// A panel change can move the button that triggered it. Follow its
+	// statement ID instead of handing the next Enter to a different action.
+	previous := cn.currentElem(*focus)
+	if previous != nil && previous.ID != "" && (*focus >= len(r.controls) || r.controls[*focus].ID != previous.ID) {
+		*focus = 0
+		for i, control := range r.controls {
+			if control.ID == previous.ID {
+				*focus = i
+				break
+			}
+		}
+	} else if *focus >= len(r.controls) {
+		*focus = 0
+	}
+	if *focus != r.FocusIndex {
 		cn.cursor, r.cursor, r.FocusIndex = -1, -1, *focus
 		lines, spans = r.hitMap(cn.s.Result())
 	}

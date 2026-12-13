@@ -137,6 +137,12 @@ func TestNightline(t *testing.T) {
 	if s.State()["$tab"] != "review" || !strings.Contains(out, "£320 for 2 adults") {
 		t.Fatalf("review failed: %+v\n%s", s.State(), out)
 	}
+	// The focused action moves when ticket fields disappear. A second
+	// Enter should edit the fare, without resetting the trip.
+	driveKeys(t, s, "\t\r\r\r")
+	if s.State()["$tab"] != "tickets" || s.State()["$seat"] != "Private" {
+		t.Fatalf("focus lost on panel switch: %+v", s.State())
+	}
 	s.Click("reset")
 	if !strings.Contains(NewRenderer(72, false).Render(s.Result()), "£85") {
 		t.Fatal("reset did not restore the original fare")
