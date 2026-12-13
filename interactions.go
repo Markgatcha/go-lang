@@ -221,13 +221,18 @@ func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	if _, bound := fieldProp(el).(*Binding); bound {
 		return
 	}
-	// Statement aliases may share their original props.
-	props := newObjectCap(el.Props.Len() + 1)
-	for k, v := range el.Props.All() {
-		props.Set(k, v)
+	value := edit.value
+	if passwordInput(el) {
+		// Keep the unmasked edit private to the form, outside snapshots.
+		value = strings.Repeat("•", len([]rune(anyTextOf(value))))
 	}
-	props.Set(fieldPropName(el), edit.value)
-	el.Props = props
+	// Statement aliases may share their original props.
+	el.Props = el.Props.clone()
+	el.Props.Set(fieldPropName(el), value)
+}
+
+func passwordInput(el *Element) bool {
+	return el.Type == "Input" && strings.EqualFold(strings.TrimSpace(el.String("type")), "password")
 }
 
 // Keep edited fields in sync with actions and other controls sharing

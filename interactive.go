@@ -340,6 +340,11 @@ func (cn *interactiveCore) fieldValue(el *Element) any {
 	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		return cn.s.State()[b.Name]
 	}
+	if passwordInput(el) {
+		if edit, ok := cn.s.typed[cn.s.keyOf(el)]; ok {
+			return edit.value
+		}
+	}
 	return fieldProp(el)
 }
 

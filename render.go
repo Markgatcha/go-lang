@@ -852,7 +852,7 @@ func (r *Renderer) inputDisplay(e *Element) (string, bool) {
 	typ := e.String("type")
 	val := r.resolve(e.Get("value"))
 	if s, ok := val.(string); ok && s != "" {
-		if typ == "password" {
+		if passwordInput(e) {
 			return strings.Repeat("•", len([]rune(s))), false
 		}
 		return s, false

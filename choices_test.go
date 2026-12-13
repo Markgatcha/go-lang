@@ -207,3 +207,19 @@ func TestAnonymousGroupsKeepEdits(t *testing.T) {
 		t.Fatal(frame, s.Events())
 	}
 }
+
+func TestPasswordSnapshot(t *testing.T) {
+	for _, binding := range []string{"", ",null,$entry"} {
+		s := NewSession(nil, "$entry = \"\"\nroot = Input(\"entry\",null,\"Password\""+binding+")\n", nil)
+		driveKeys(t, s, "sample")
+		if strings.Contains(RenderHTML(s.Result()), "sample") || !strings.Contains(NewRenderer(40, false).Render(s.Result()), "••••••") {
+			t.Error("expected an empty password field in HTML and masked text in the terminal")
+		}
+		if binding == "" {
+			data, err := s.Result().JSON()
+			if err != nil || bytes.Contains(data, []byte("sample")) {
+				t.Error("unbound password should stay private to form edits")
+			}
+		}
+	}
+}

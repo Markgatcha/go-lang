@@ -168,7 +168,10 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		}
 		return out
 	case "Input":
-		val := r.anyText(e.Get("value"))
+		val := ""
+		if !passwordInput(e) {
+			val = r.anyText(e.Get("value"))
+		}
 		typ := e.String("type")
 		if typ == "" {
 			typ = "text"
