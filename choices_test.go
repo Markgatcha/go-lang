@@ -342,6 +342,20 @@ second = Button("Other",@ToAssistant("other"))
 	}
 }
 
+func TestReorderedInlineInputs(t *testing.T) {
+	s := NewSession(nil, `$extra = false
+root = Form("trip",[toggle,send],$extra ? [Input("country"),Input("city")] : [Input("city")])
+toggle = Button("Toggle",@Set($extra,!$extra))
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("city", "London")
+	s.Click("toggle")
+	checkTripField(t, s, "city", "London")
+	if !strings.Contains(RenderHTML(s.Result()), "London") {
+		t.Error("inserting a field erased a named input")
+	}
+}
+
 func TestConditionalInlineTabsKeepEdit(t *testing.T) {
 	s := NewSession(nil, `$show = false
 root = Form("trip",[toggle,send],[$show ? Tabs([TabItem("one","Other",Input("other"))]) : null,Tabs([TabItem("one","First",TextContent("start")),TabItem("two","Second",Input("city"))])])

@@ -569,9 +569,9 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
-// A statement anchors its own subtree. Inline fields use their position
-// within that statement, so a conditional in an earlier slot can reveal
-// any number of controls without changing the identity of later slots.
+// A statement or tab panel anchors its own subtree. Named inputs keep
+// their identity when siblings move. Only anonymous controls and inline
+// tab sets need their structural position within that subtree.
 func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
 	// Reuse the relative path buffer between siblings. Only inline
 	// elements need to retain a copy for their key.
@@ -590,7 +590,9 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 				path = path[len(path):]
 			}
 			key := scope
-			key.path += string(path)
+			if v.Type == "Tabs" || v.String("name") == "" {
+				key.path += string(path)
+			}
 			visit(v, key, hidden)
 			if v.Type == "Tabs" {
 				items := v.Elements("items")
@@ -599,8 +601,9 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 					active = activeTab(items, state.anyText(v.Get("value")))
 				}
 				for i, item := range items {
-					panel := strconv.AppendQuote(append(path, ':'), item.String("value"))
-					walk(item, scope, panel, hidden || i != active)
+					panel := key
+					panel.path += ":" + strconv.Quote(item.String("value"))
+					walk(item, panel, path[len(path):], hidden || i != active)
 				}
 				return
 			}
