@@ -3,6 +3,7 @@ package golang
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -571,6 +572,7 @@ func (s *Session) seededEvaluator() *evaluator {
 }
 
 func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
+	inlineTabs := 0
 	var walk func(any, fieldKey, bool)
 	walk = func(value any, scope fieldKey, hidden bool) {
 		switch v := value.(type) {
@@ -588,7 +590,14 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 				if state != nil {
 					active = activeTab(items, state.anyText(v.Get("value")))
 				}
-				scope.panel += "\x00" + v.ID
+				// Inline tab sets can reuse the same item values. Count
+				// them in source order, independent of the active tab.
+				id := v.ID
+				if id == "" {
+					inlineTabs++
+					id = "#" + strconv.Itoa(inlineTabs)
+				}
+				scope.panel += "\x00" + id
 				for i, item := range items {
 					walk(item, scope, hidden || i != active)
 				}

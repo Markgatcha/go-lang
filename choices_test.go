@@ -318,6 +318,17 @@ send = Button("Send",@ToAssistant("done"))
 	checkTripField(t, s, "city", "London")
 }
 
+func TestIndependentInlineTabSets(t *testing.T) {
+	s := NewSession(nil, `root = Form("trip",[send],[Tabs([TabItem("one","First",Input("city"))]),Tabs([TabItem("one","Other",Select("city",["Paris"]))])])
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	driveKeys(t, s, "\tLondon")
+	checkTripField(t, s, "city", "London")
+	if !strings.Contains(RenderHTML(s.Result()), "London") {
+		t.Error("second inline tabs erased the edited field")
+	}
+}
+
 func TestActivePanelOwnsSharedFieldName(t *testing.T) {
 	s := NewSession(nil, `$tab = "one"
 root = Form("trip", [send], [tabs])
