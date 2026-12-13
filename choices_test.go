@@ -275,6 +275,28 @@ send = Button("Send",@ToAssistant("done"))
 	}
 }
 
+func TestActivePanelOwnsSharedFieldName(t *testing.T) {
+	s := NewSession(nil, `$tab = "one"
+root = Form("trip", [send], [tabs])
+tabs = Tabs([TabItem("one","One",Input("entry",null,"password")),TabItem("two","Two",Input("entry"))],$tab)
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("entry", "private")
+	s.Type("tabs", "two")
+	if s.Click("send")[0].FormState != nil {
+		t.Error("hidden edit substituted for untouched active input")
+	}
+	s.Type("entry", "London")
+	if !strings.Contains(RenderHTML(s.Result()), "London") {
+		t.Error("name-based edit missed active input")
+	}
+	s.Type("tabs", "one")
+	fields := s.Click("send")[0].FormState["trip"].(map[string]any)
+	if fields["entry"].(map[string]any)["value"] != "private" {
+		t.Error("name-based edit overwrote hidden input")
+	}
+}
+
 func TestReplacedFieldDoesNotSubmitOtherTab(t *testing.T) {
 	for _, other := range []string{`Select("entry",["second"])`, `Select("entry",["second"],null,null,$choice)`} {
 		s := NewSession(nil, `$choice = "second"

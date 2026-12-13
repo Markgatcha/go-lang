@@ -356,6 +356,9 @@ func (s *Session) attachFormState(ev *Event, btnForm string, setInPlan map[strin
 			}
 			if f, ok := s.typed[key]; ok && f.matches(el) {
 				fields[key.name] = map[string]any{"value": f.value, "componentType": f.compType}
+			} else {
+				// An untouched active field also shadows its hidden namesake.
+				delete(fields, key.name)
 			}
 		})
 		if len(fields) > 0 {
@@ -596,16 +599,25 @@ func isInputField(typ string) bool {
 }
 
 func (s *Session) findInput(name string) *Element {
-	var found *Element
-	walkTree(s.result.Root, fieldKey{}, nil, func(e *Element, _ fieldKey) {
+	var byID, byName *Element
+	var first fieldKey
+	walkTree(s.result.Root, fieldKey{}, &Renderer{state: s.State()}, func(e *Element, scope fieldKey) {
 		if !isInputField(e.Type) {
 			return
 		}
-		if e.ID == name || (found == nil && e.String("name") == name) {
-			found = e
+		if e.ID == name {
+			byID = e
+		}
+		// Preserve first-form lookup. Within it the active panel is
+		// visited last, just as it is when collecting form values.
+		if e.String("name") == name && (byName == nil || (scope.form == first.form && scope.panel != first.panel)) {
+			byName, first = e, scope
 		}
 	})
-	return found
+	if byID != nil {
+		return byID
+	}
+	return byName
 }
 
 // Count anonymous controls across the whole tree, including hidden
