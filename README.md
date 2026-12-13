@@ -46,6 +46,7 @@ Run any of these offline. Press **Tab** to move between controls, **Enter**
 to press a button, and **Esc** to quit.
 
 ```bash
+go run ./cmd/go-lang -demo nightline -ui
 go run ./cmd/go-lang -demo capacity -ui
 go run ./cmd/go-lang -demo transit -ui
 go run ./cmd/go-lang -demo incident -ui
@@ -55,6 +56,7 @@ go run ./cmd/go-lang -list
 
 | Demo | Try this |
 | --- | --- |
+| [Nightline](examples/nightline.lang) | Plan an overnight train trip. Press Tab, then Down to upgrade from a berth to a private cabin. Change the passenger count and add breakfast to see the fare update. |
 | [Capacity Lab](examples/capacity.lang) | Press Right to add a worker. Trigger a traffic spike, then match demand and check the hourly budget. |
 | [Central Departures](examples/transit.lang) | Type `Bay`, press Tab, then Down to sort by fare. Clear filters to bring back all six trains. |
 | [On Call](examples/incident.lang) | Scale the service or roll back a release. Verify recovery, then choose Prepare summary. Quit to see the local `@ToAssistant` event message. |
@@ -64,7 +66,7 @@ go run ./cmd/go-lang -list
 
 ```bash
 go run ./cmd/go-lang -demo solar -ui          # switch forecasts with Tab and Enter
-go run ./cmd/go-lang -demo dashboard          # KPIs, tabs, table, charts
+go run ./cmd/go-lang -demo dashboard -ui      # switch dashboard tabs with Left and Right
 go run ./cmd/go-lang -demo liveboard -tools   # every built-in live tool in one program
 go run ./cmd/go-lang -demo gallery            # every terminal-library component
 go run ./cmd/go-lang -demo showcase           # bordered cards, palette charts, code, table
@@ -253,6 +255,17 @@ full-screen interactive mode (alt-screen, raw terminal input, mouse clicks)
 where you type into bound inputs, cycle selects, and activate buttons.
 Left and Right move sliders in 5% steps. Bind a slider to a numeric
 `$variable` to update charts and other controls as you move it.
+
+Use Left and Right on `Tabs` to switch panels. Pass a second argument
+like `Tabs([tickets, journey], $page)` to bind the active tab by value.
+The keyboard skips controls in hidden panels. Click a tab or option
+directly, or move with the arrows and toggle with Space or Enter.
+Radio groups and single-choice chips and option cards select on movement.
+Checkboxes, switches and multiple-choice groups hold arrays of values.
+Bind the third argument of `CheckBoxGroup`, `RadioGroup` or `SwitchGroup`,
+or the fifth argument of `Chips` or `OptionCards`. The HTML export captures
+the active panel and bound selections at export time.
+
 Linux, macOS and Windows terminals accept individual keystrokes.
 Page Up, Page Down and the mouse wheel scroll tall views.
 Hosts can read events through the same `Session` API (`Click`/`Type`/`Events`).

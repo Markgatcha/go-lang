@@ -55,7 +55,7 @@ func TestStreamSplitStateName(t *testing.T) {
 
 func TestParseExamplesClean(t *testing.T) {
 	lib := golang.TerminalLibrary()
-	for _, name := range []string{"signup", "dashboard", "repos", "capacity", "transit", "incident", "lander"} {
+	for _, name := range []string{"signup", "dashboard", "repos", "capacity", "transit", "incident", "lander", "nightline"} {
 		data, err := os.ReadFile("examples/" + name + ".lang")
 		if err != nil {
 			t.Fatal(err)

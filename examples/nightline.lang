@@ -1,0 +1,28 @@
+root = Stack([header, totals, pages, actions], "column", 1)
+header = CardHeader("NIGHTLINE / NL 208", "Edinburgh to London Euston")
+$tab = "tickets"
+$seat = "Berth"
+$party = "Solo"
+$extras = []
+$flex = []
+$alerts = ["arrival"]
+fare = $seat == "Seat" ? 49 : ($seat == "Berth" ? 85 : 140)
+people = $party == "Solo" ? 1 : 2
+addons = @Count($extras) * 8 + @Count($flex) * 12
+total = people * (fare + addons)
+totals = Stack([Metric("Departure", "23:40"), Metric("Arrival", "07:10"), Metric("Total", "£" + total)], "row", 2)
+pages = Tabs([TabItem("tickets", "Tickets", tickets), TabItem("trip", "Journey", trip), TabItem("review", "Review", review)], $tab)
+tickets = Stack([sleep, options], "row", 2)
+sleep = Card([FormControl("Accommodation", cabin), FormControl("Passengers", party)], "info", "column", 1, null, null, null, "rounded")
+cabin = OptionCards("cabin", "single", [OptionCard("Seat", "Seat", "£49"), OptionCard("Berth", "Berth", "£85"), OptionCard("Private", "Private", "£140")], null, $seat)
+party = RadioGroup("party", [RadioItem("Solo", "One adult"), RadioItem("Pair", "Two adults")], $party)
+options = Card([FormControl("Extras per person", extras), FormControl("Fare rules", flex)], "neutral", "column", 1, null, null, null, "rounded")
+extras = CheckBoxGroup("extras", [CheckBoxItem("tea", "Tea tray +£8"), CheckBoxItem("meal", "Breakfast +£8"), CheckBoxItem("bag", "Extra bag +£8")], $extras)
+flex = SwitchGroup("flex", [SwitchItem("flex", "Flexible +£12")], $flex)
+trip = Card([Header("Overnight service", "7 h 30 min / Direct"), Table([Col("Station", ["Edinburgh", "Carlisle", "Preston", "London"]), Col("Local time", ["23:40", "01:12", "02:46", "07:10"])]), FormControl("Reminders", alerts)], "info", "column", 1, null, null, null, "rounded")
+alerts = Chips("alerts", "multiple", [ChipItem("depart", "Boarding"), ChipItem("arrival", "Wake-up call")], null, $alerts)
+review = Card([Header($seat + " / " + $party, "NL 208 / 23:40 to 07:10"), Table([Col("Per person", ["Ticket", "Extras and flex"]), Col("Price", ["£" + fare, "£" + addons])]), Callout("success", "£" + total + " for " + people + (people == 1 ? " adult" : " adults"), "Reminders selected: " + @Count($alerts))], "success", "column", 1, null, null, null, "rounded")
+actions = Buttons([$tab == "review" ? edit : preview, reset])
+preview = Button("Review fare", @Set($tab, "review"), "primary")
+edit = Button("Edit ticket", @Set($tab, "tickets"), "primary")
+reset = Button("Reset", @Reset($tab, $seat, $party, $extras, $flex, $alerts))

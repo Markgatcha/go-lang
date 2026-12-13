@@ -116,3 +116,38 @@ func TestUnboundSwitchDefaults(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestNightline(t *testing.T) {
+	s := NewSession(nil, string(NightlineExample), nil)
+	// Private cabin for two with breakfast and flexible tickets.
+	out := driveKeys(t, s, "\t\x1b[B\t\x1b[B\t\x1b[B \t \t\r")
+	if s.State()["$tab"] != "review" || !strings.Contains(out, "£320 for 2 adults") {
+		t.Fatalf("review failed: %+v\n%s", s.State(), out)
+	}
+	s.Click("reset")
+	if !strings.Contains(NewRenderer(72, false).Render(s.Result()), "£85") {
+		t.Fatal("reset did not restore the original fare")
+	}
+	for _, width := range []int{24, 32, 48, 72, 120} {
+		lines, spans := computeHitMap(s.Result(), width, true, 0)
+		for _, line := range lines {
+			if visLen(line) > width || strings.Contains(line, markerPrefix) {
+				t.Errorf("bad line at width %d: %q", width, line)
+			}
+		}
+		// Three tab headers, nine choices, two buttons.
+		if len(spans) != 14 || spans[len(spans)-1].elem.ID != "reset" {
+			t.Errorf("missing control at width %d: %+v", width, spans)
+		}
+	}
+}
+
+func TestLongSelectShowsCurrentLabel(t *testing.T) {
+	s := NewSession(nil, `$station = "e6"
+root = Select("station",["a","b","c","d","e",SelectItem("e6","East End")],null,null,$station)
+`, nil)
+	frame := NewRenderer(32, false).Render(s.Result())
+	if !strings.Contains(frame, "East End v") || !strings.Contains(frame, "> East End") {
+		t.Fatal(frame)
+	}
+}

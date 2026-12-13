@@ -670,8 +670,26 @@ func (r *Renderer) rowLines(children []*Element, width int, gap int) []string {
 	}
 	sep := 2
 	colW := (width - sep*(n-1)) / n
-	if colW < 8 {
-		colW = 8
+	// Reflow before rendering so narrow layouts keep the same focus
+	// sequence and every control is measured at its final width.
+	for _, child := range children {
+		if child == nil {
+			continue
+		}
+		minWidth := 8
+		switch child.Type {
+		case "Card", "Form", "FormControl":
+			minWidth = 24
+		case "Metric":
+			valueWidth := visLen(r.anyText(child.Get("value")))
+			if trend := child.String("trend"); trend != "" {
+				valueWidth += 1 + visLen(trend)
+			}
+			minWidth = max(minWidth, visLen(child.String("label")), valueWidth)
+		}
+		if colW < minWidth {
+			return r.stackLines(children, width, "column", min(gap, 1))
+		}
 	}
 	blocks := make([][]string, n)
 	height := 0
@@ -681,7 +699,7 @@ func (r *Renderer) rowLines(children []*Element, width int, gap int) []string {
 			height = len(blocks[i])
 		}
 	}
-	var lines []string
+	lines := make([]string, 0, height)
 	for row := range height {
 		parts := make([]string, 0, n)
 		for i := 0; i < n; i++ {
@@ -820,10 +838,7 @@ func (r *Renderer) formLines(e *Element, width int) []string {
 }
 
 func (r *Renderer) fieldLine(display string, width int, placeholder bool, focused bool) string {
-	innerW := width - 4
-	if innerW < 8 {
-		innerW = 8
-	}
+	innerW := max(1, width-4)
 	left, right := "[ ", " ]"
 	if focused {
 		left, right = "> ", " <"
@@ -908,6 +923,10 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 		}
 	}
 	display := selected
+	selectedIndex := r.selectedIndex(items, selected)
+	if selectedIndex >= 0 {
+		display = itemLabelAny(r, items[selectedIndex])
+	}
 	placeholder := display == ""
 	if placeholder {
 		display = e.String("placeholder")
@@ -921,12 +940,12 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 		placeholder = true
 	}
 	lines := []string{r.fieldLine(display+" v", width, placeholder, focused)}
-	selectedIndex := r.selectedIndex(items, selected)
-	for i, it := range items {
-		if i >= 5 {
-			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
-			break
-		}
+	start := max(0, selectedIndex-4)
+	if start > 0 {
+		lines = append(lines, r.styled("  ...", "2"))
+	}
+	for i := start; i < min(len(items), start+5); i++ {
+		it := items[i]
 		label := itemLabelAny(r, it)
 		marker := "-"
 		code := "2"
@@ -935,6 +954,9 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 			code = "1"
 		}
 		lines = append(lines, r.styled(truncVis("  "+marker+" "+label, width), code))
+	}
+	if len(items) > start+5 {
+		lines = append(lines, r.styled("  ...", "2"))
 	}
 	return lines
 }
@@ -1441,8 +1463,14 @@ func wrapText(text string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
+	// Short labels and table cells often need neither whitespace
+	// normalization nor line breaking.
+	if len(text) <= width && !strings.ContainsAny(text, "\t\n") &&
+		!strings.HasPrefix(text, " ") && !strings.HasSuffix(text, " ") && !strings.Contains(text, "  ") {
+		return []string{text}
+	}
 	var out []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		words := ansiWords(para)
 		if len(words) == 0 {
 			out = append(out, "")
@@ -1452,7 +1480,7 @@ func wrapText(text string, width int) []string {
 		lineVis := 0
 		for _, w := range words {
 			wv := visLen(w)
-			for wv > width {
+			for wv > width && w != "" {
 				if line != "" {
 					out = append(out, line)
 					line = ""
@@ -1460,7 +1488,7 @@ func wrapText(text string, width int) []string {
 				}
 				head, tail := splitVis(w, width)
 				out = append(out, head)
-				w, wv = tail, visLen(tail)
+				w, wv = tail, wv-width
 			}
 			if line == "" {
 				line, lineVis = w, wv
@@ -1486,41 +1514,23 @@ func wrapText(text string, width int) []string {
 // zero-width sequences glue to the adjacent word.
 func ansiWords(s string) []string {
 	var words []string
-	cur := ""
-	flush := func() {
-		if cur != "" {
-			words = append(words, cur)
-			cur = ""
-		}
-	}
+	start := 0
 	for i := 0; i < len(s); {
 		if n := ansiSeqLen(s, i); n > 0 {
-			cur += s[i : i+n]
 			i += n
 			continue
 		}
-		c := s[i]
-		if c == ' ' || c == '\t' {
-			flush()
-			i++
-			continue
+		if s[i] == ' ' || s[i] == '\t' {
+			if start < i {
+				words = append(words, s[start:i])
+			}
+			start = i + 1
 		}
-		size := 1
-		switch {
-		case c >= 0xf0:
-			size = 4
-		case c >= 0xe0:
-			size = 3
-		case c >= 0xc0:
-			size = 2
-		}
-		if i+size > len(s) {
-			size = len(s) - i
-		}
-		cur += s[i : i+size]
-		i += size
+		i++
 	}
-	flush()
+	if start < len(s) {
+		words = append(words, s[start:])
+	}
 	return words
 }
 

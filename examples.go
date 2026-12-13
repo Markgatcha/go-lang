@@ -37,6 +37,11 @@ var CapacityExample []byte
 //go:embed examples/transit.lang
 var TransitExample []byte
 
+// NightlineExample is an overnight rail fare planner with live ticket totals.
+//
+//go:embed examples/nightline.lang
+var NightlineExample []byte
+
 // IncidentExample simulates restoring a service and sending a handoff.
 //
 //go:embed examples/incident.lang

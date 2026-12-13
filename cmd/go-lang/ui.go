@@ -68,6 +68,7 @@ var demos = []struct {
 	{"capacity", "balance traffic and worker cost with sliders (-ui)", oui.CapacityExample},
 	{"transit", "search departures and compare train fares (-ui)", oui.TransitExample},
 	{"incident", "restore checkout and prepare a local handoff (-ui)", oui.IncidentExample},
+	{"nightline", "plan a sleeper train trip with live fares and tabs (-ui)", oui.NightlineExample},
 }
 
 func demoNames() []string {

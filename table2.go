@@ -49,7 +49,9 @@ func (r *Renderer) tableLines2(e *Element, width int) []string {
 		cd := colDef{}
 		if c != nil {
 			cd = colDef{label: c.String("label"), typ: c.String("type")}
-			for _, cell := range anyList(c.Get("data")) {
+			data := anyList(c.Get("data"))
+			cd.cells = make([]string, 0, len(data))
+			for _, cell := range data {
 				cd.cells = append(cd.cells, r.cellText(cell))
 			}
 		}
@@ -63,7 +65,7 @@ func (r *Renderer) tableLines2(e *Element, width int) []string {
 	// split on explicit newlines.
 	segmentWidth := func(s string) int {
 		w := 0
-		for _, seg := range strings.Split(s, "\n") {
+		for seg := range strings.SplitSeq(s, "\n") {
 			if n := visLen(strings.TrimSuffix(seg, "\r")); n > w {
 				w = n
 			}
@@ -81,7 +83,7 @@ func (r *Renderer) tableLines2(e *Element, width int) []string {
 		if w < 3 {
 			w = 3
 		}
-		widths[i] = w
+		widths[i] = min(w, width)
 	}
 	for {
 		total := 0
@@ -151,7 +153,7 @@ func (r *Renderer) tableLines2(e *Element, width int) []string {
 	for i, cd := range defs {
 		header = append(header, wrapCell(cd.label, widths[i]))
 	}
-	var lines []string
+	lines := make([]string, 0, nrows+2)
 	for _, l := range formatWrappedRow(header, true) {
 		lines = append(lines, r.styled(l, "1"))
 	}
