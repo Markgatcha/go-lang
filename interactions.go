@@ -68,9 +68,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 
 type fieldKey struct {
 	form, name string
-	panel      string
-	tabID      string
-	anonymous  int
+	path       string
 }
 
 type typedField struct {
@@ -571,10 +569,14 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
+// A statement anchors its own subtree. Inline fields use their position
+// within that statement, so a conditional in an earlier slot can reveal
+// any number of controls without changing the identity of later slots.
 func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
-	inlineTabs := 0
-	var walk func(any, fieldKey, bool)
-	walk = func(value any, scope fieldKey, hidden bool) {
+	// Reuse the relative path buffer between siblings. Only inline
+	// elements need to retain a copy for their key.
+	var walk func(any, fieldKey, []byte, bool)
+	walk = func(value any, scope fieldKey, path []byte, hidden bool) {
 		switch v := value.(type) {
 		case *Element:
 			if v == nil {
@@ -583,43 +585,46 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 			if v.Type == "Form" && v.String("name") != "" {
 				scope.form = v.String("name")
 			}
-			visit(v, scope, hidden)
+			if v.ID != "" {
+				scope.path = v.ID
+				path = path[len(path):]
+			}
+			key := scope
+			key.path += string(path)
+			visit(v, key, hidden)
 			if v.Type == "Tabs" {
 				items := v.Elements("items")
 				active := -1
 				if state != nil {
 					active = activeTab(items, state.anyText(v.Get("value")))
 				}
-				// Inline tab sets can reuse the same item values. Count
-				// them in source order, independent of the active tab.
-				id := v.ID
-				if id == "" {
-					inlineTabs++
-					id = "#" + strconv.Itoa(inlineTabs)
-				}
-				scope.panel += "\x00" + id
 				for i, item := range items {
-					walk(item, scope, hidden || i != active)
+					panel := strconv.AppendQuote(append(path, ':'), item.String("value"))
+					walk(item, scope, panel, hidden || i != active)
 				}
 				return
 			}
-			if v.Type == "TabItem" {
-				scope.panel += "\x00" + v.String("value")
-			}
-			for _, child := range v.Props.All() {
-				walk(child, scope, hidden)
-			}
+			walk(v.Props, scope, path, hidden)
 		case []any:
-			for _, child := range v {
-				walk(child, scope, hidden)
+			for i, child := range v {
+				switch child.(type) {
+				case *Element, []any, *Object:
+					slot := strconv.AppendInt(append(path, '['), int64(i), 10)
+					walk(child, scope, append(slot, ']'), hidden)
+				}
 			}
 		case *Object:
-			for _, child := range v.All() {
-				walk(child, scope, hidden)
+			for name, child := range v.All() {
+				switch child.(type) {
+				case *Element, []any, *Object:
+					slot := strconv.AppendQuote(append(path, '.'), name)
+					walk(child, scope, slot, hidden)
+				}
 			}
 		}
 	}
-	walk(root, fieldKey{}, false)
+	var buf [128]byte
+	walk(root, fieldKey{}, buf[:0], false)
 }
 
 // DatePicker is editable through Session.Type even though it has no
@@ -659,27 +664,14 @@ func (s *Session) findInput(name string) *Element {
 	return fallback
 }
 
-// Count anonymous controls across the whole tree, including hidden
-// panels, so a tab switch does not transfer a selection to another field.
 func walkFields(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
-	anonymous := 0
 	walkTree(root, state, func(e *Element, key fieldKey, hidden bool) {
 		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
 			return
 		}
-		key.name = fieldName(e)
-		// Repeated references to a statement share one element, even
-		// when the form renders it in several panels.
-		if e.ID != "" {
-			key.panel = e.ID
-		}
-		if e.Type == "Tabs" {
-			// Local navigation is part of a snapshot, never a submitted field.
-			key.tabID, key.name = e.ID, ""
-		}
-		if key.name == "" && key.tabID == "" {
-			anonymous++
-			key.anonymous = anonymous
+		// A tab selection belongs to the snapshot, not the submission.
+		if e.Type != "Tabs" {
+			key.name = fieldName(e)
 		}
 		visit(e, key, hidden)
 	})

@@ -329,6 +329,20 @@ send = Button("Send",@ToAssistant("done"))
 	checkTripField(t, s, "city", "London")
 }
 
+func TestConditionalInlineTabsKeepEdit(t *testing.T) {
+	s := NewSession(nil, `$show = false
+root = Form("trip",[toggle,send],[$show ? Tabs([TabItem("one","Other",Input("other"))]) : null,Tabs([TabItem("one","First",TextContent("start")),TabItem("two","Second",Input("city"))])])
+toggle = Button("Toggle",@Set($show,!$show))
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	driveKeys(t, s, "\x1b[C\tLondon")
+	s.Click("toggle")
+	checkTripField(t, s, "city", "London")
+	if !strings.Contains(RenderHTML(s.Result()), "London") {
+		t.Error("conditional tab set moved the existing selection")
+	}
+}
+
 func TestIndependentInlineTabSets(t *testing.T) {
 	s := NewSession(nil, `root = Form("trip",[send],[Tabs([TabItem("one","First",Input("city"))]),Tabs([TabItem("one","Other",Select("city",["Paris"]))])])
 send = Button("Send",@ToAssistant("done"))
