@@ -223,3 +223,11 @@ func TestPasswordSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedPanelEdits(t *testing.T) {
+	s := NewSession(nil, `root = Tabs([TabItem("first","First",[[Input("name")]])])`, nil)
+	driveKeys(t, s, "\tEdinburgh")
+	if !strings.Contains(RenderHTML(s.Result()), "Edinburgh") {
+		t.Fatal("lost text in nested panel")
+	}
+}

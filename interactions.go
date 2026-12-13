@@ -531,29 +531,26 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
-func walkTree(e *Element, form string, visit func(*Element, string)) {
-	if e == nil {
-		return
-	}
-	if e.Type == "Form" {
-		if n := e.String("name"); n != "" {
-			form = n
+func walkTree(value any, form string, visit func(*Element, string)) {
+	switch v := value.(type) {
+	case *Element:
+		if v == nil {
+			return
 		}
-	}
-	visit(e, form)
-	if e.Props == nil {
-		return
-	}
-	for _, value := range e.Props.All() {
-		switch v := value.(type) {
-		case *Element:
-			walkTree(v, form, visit)
-		case []any:
-			for _, item := range v {
-				if child, ok := item.(*Element); ok {
-					walkTree(child, form, visit)
-				}
-			}
+		if v.Type == "Form" && v.String("name") != "" {
+			form = v.String("name")
+		}
+		visit(v, form)
+		for _, child := range v.Props.All() {
+			walkTree(child, form, visit)
+		}
+	case []any:
+		for _, child := range v {
+			walkTree(child, form, visit)
+		}
+	case *Object:
+		for _, child := range v.All() {
+			walkTree(child, form, visit)
 		}
 	}
 }
