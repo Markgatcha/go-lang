@@ -263,6 +263,7 @@ send = Button("Send",@ToAssistant("done"))
 	for _, step := range []struct{ keys, want string }{
 		{"\tsample", "sample"},
 		{"\x1b[C\t\x1b[B\x1b[B", "second"},
+		{"\x1b[D", "sample"},
 	} {
 		driveKeys(t, s, step.keys)
 		event := s.Click("send")[0]
@@ -270,6 +271,24 @@ send = Button("Send",@ToAssistant("done"))
 		entry, _ := fields["entry"].(map[string]any)
 		if entry["value"] != step.want {
 			t.Error("inactive tab dropped the active edit")
+		}
+	}
+}
+
+func TestReplacedFieldDoesNotSubmitOtherTab(t *testing.T) {
+	for _, other := range []string{`Select("entry",["second"])`, `Select("entry",["second"],null,null,$choice)`} {
+		s := NewSession(nil, `$choice = "second"
+$next = false
+root = Form("details", [toggle,send], [tabs])
+tabs = Tabs([TabItem("one","One",field),TabItem("two","Two",`+other+`)])
+field = $next ? Input("entry",null,"password") : Select("entry",["first"])
+toggle = Button("Toggle",@Set($next,true))
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+		s.Type("field", "first")
+		s.Click("toggle")
+		if s.Click("send")[0].FormState != nil {
+			t.Error("removed selection survived in the other tab")
 		}
 	}
 }

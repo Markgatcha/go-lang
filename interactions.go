@@ -67,6 +67,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 
 type fieldKey struct {
 	form, name string
+	panel      string
 	tabID      string
 	anonymous  int
 }
@@ -209,7 +210,7 @@ func (s *Session) updateResult(result *Result) {
 		if field.binding != "" {
 			continue
 		}
-		walkFields(result.Root, s.restoreEdit)
+		walkFields(result.Root, nil, s.restoreEdit)
 		return
 	}
 }
@@ -221,18 +222,11 @@ func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	}
 	// A conditional can reuse the same form and name for a different
 	// field. Never transfer an edit into or out of a password input.
-	if edit.password != passwordInput(el) {
-		// A separate tab may still own this edit. Only discard it if
-		// the original field was replaced throughout the form.
-		if !s.hasField(key, edit) {
-			delete(s.typed, key)
-		}
+	if !edit.matches(el) {
+		delete(s.typed, key)
 		return
 	}
-	if edit.binding != "" || edit.compType != strings.ToLower(el.Type) {
-		return
-	}
-	if _, bound := fieldProp(el).(*Binding); bound {
+	if edit.binding != "" {
 		return
 	}
 	value := edit.value
@@ -245,14 +239,12 @@ func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	el.Props.Set(fieldPropName(el), value)
 }
 
-func (s *Session) hasField(key fieldKey, edit typedField) bool {
-	found := false
-	walkFields(s.result.Root, func(el *Element, candidate fieldKey) {
-		if candidate == key && strings.EqualFold(el.Type, edit.compType) && passwordInput(el) == edit.password {
-			found = true
-		}
-	})
-	return found
+func (field typedField) matches(el *Element) bool {
+	binding := ""
+	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
+		binding = b.Name
+	}
+	return field.binding == binding && strings.EqualFold(el.Type, field.compType) && field.password == passwordInput(el)
 }
 
 func passwordInput(el *Element) bool {
@@ -355,30 +347,24 @@ func (s *Session) runPlan(plan *Plan, el *Element) []Event {
 
 func (s *Session) attachFormState(ev *Event, btnForm string, setInPlan map[string]bool) {
 	if len(s.typed) > 0 {
-		if btnForm != "" {
-			inner := map[string]any{}
-			for key, f := range s.typed {
-				if key.form == btnForm && key.name != "" {
-					inner[key.name] = map[string]any{"value": f.value, "componentType": f.compType}
-				}
-			}
-			if len(inner) > 0 {
-				ev.FormState = map[string]any{btnForm: inner}
-				form := btnForm
-				ev.FormName = &form
+		// Include edits across panels, visiting the active panel last
+		// so its values take precedence over hidden namesakes.
+		fields := map[string]any{}
+		walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey) {
+			if key.form != btnForm || key.name == "" || !isInputField(el.Type) {
 				return
 			}
-		} else {
-			flat := map[string]any{}
-			for key, f := range s.typed {
-				if key.form == "" && key.name != "" {
-					flat[key.name] = map[string]any{"value": f.value, "componentType": f.compType}
-				}
+			if f, ok := s.typed[key]; ok && f.matches(el) {
+				fields[key.name] = map[string]any{"value": f.value, "componentType": f.compType}
 			}
-			if len(flat) > 0 {
-				ev.FormState = flat
-				return
+		})
+		if len(fields) > 0 {
+			ev.FormState = fields
+			if btnForm != "" {
+				ev.FormName = &btnForm
+				ev.FormState = map[string]any{btnForm: fields}
 			}
+			return
 		}
 	}
 	if len(setInPlan) > 0 {
@@ -555,26 +541,46 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
-func walkTree(value any, form string, visit func(*Element, string)) {
+func walkTree(value any, scope fieldKey, activeLast *Renderer, visit func(*Element, fieldKey)) {
 	switch v := value.(type) {
 	case *Element:
 		if v == nil {
 			return
 		}
 		if v.Type == "Form" && v.String("name") != "" {
-			form = v.String("name")
+			scope.form = v.String("name")
 		}
-		visit(v, form)
+		visit(v, scope)
+		if v.Type == "Tabs" {
+			items := v.Elements("items")
+			active := -1
+			if activeLast != nil && len(items) > 0 {
+				active = activeTab(items, activeLast.anyText(v.Get("value")))
+			}
+			scope.panel += "\x00" + v.ID
+			for i, item := range items {
+				if i != active {
+					walkTree(item, scope, activeLast, visit)
+				}
+			}
+			if active >= 0 {
+				walkTree(items[active], scope, activeLast, visit)
+			}
+			return
+		}
+		if v.Type == "TabItem" {
+			scope.panel += "\x00" + v.String("value")
+		}
 		for _, child := range v.Props.All() {
-			walkTree(child, form, visit)
+			walkTree(child, scope, activeLast, visit)
 		}
 	case []any:
 		for _, child := range v {
-			walkTree(child, form, visit)
+			walkTree(child, scope, activeLast, visit)
 		}
 	case *Object:
 		for _, child := range v.All() {
-			walkTree(child, form, visit)
+			walkTree(child, scope, activeLast, visit)
 		}
 	}
 }
@@ -591,7 +597,7 @@ func isInputField(typ string) bool {
 
 func (s *Session) findInput(name string) *Element {
 	var found *Element
-	walkTree(s.result.Root, "", func(e *Element, _ string) {
+	walkTree(s.result.Root, fieldKey{}, nil, func(e *Element, _ fieldKey) {
 		if !isInputField(e.Type) {
 			return
 		}
@@ -604,13 +610,13 @@ func (s *Session) findInput(name string) *Element {
 
 // Count anonymous controls across the whole tree, including hidden
 // panels, so a tab switch does not transfer a selection to another field.
-func walkFields(root *Element, visit func(*Element, fieldKey)) {
+func walkFields(root *Element, activeLast *Renderer, visit func(*Element, fieldKey)) {
 	anonymous := 0
-	walkTree(root, "", func(e *Element, form string) {
+	walkTree(root, fieldKey{}, activeLast, func(e *Element, key fieldKey) {
 		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
 			return
 		}
-		key := fieldKey{form: form, name: fieldName(e)}
+		key.name = fieldName(e)
 		if e.Type == "Tabs" {
 			// Local navigation is part of a snapshot, never a submitted field.
 			key.tabID, key.name = e.ID, ""
@@ -625,7 +631,7 @@ func walkFields(root *Element, visit func(*Element, fieldKey)) {
 
 func (s *Session) keyOf(target *Element) fieldKey {
 	found := fieldKey{name: fieldName(target)}
-	walkFields(s.result.Root, func(e *Element, key fieldKey) {
+	walkFields(s.result.Root, nil, func(e *Element, key fieldKey) {
 		if e == target || (target.ID != "" && e.ID == target.ID) {
 			found = key
 		}
