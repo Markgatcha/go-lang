@@ -90,6 +90,19 @@ panels = Tabs([TabItem("one","One",Button("Go",@ToAssistant("first"))), TabItem(
 	}
 }
 
+func TestDashboardTabExport(t *testing.T) {
+	s := NewSession(nil, string(DashboardExample), nil)
+	driveKeys(t, s, "\x1b[C")
+	s.Click("openBtn")
+	html := RenderHTML(s.Result())
+	if !strings.Contains(html, "Cumulative growth") || strings.Contains(html, "Signups are up") {
+		t.Fatal("expected All time in exported HTML")
+	}
+	if s.Events()[0].FormState != nil {
+		t.Fatal("tab selection leaked into submitted fields")
+	}
+}
+
 func TestMouseChoiceRowsAndTabs(t *testing.T) {
 	s := NewSession(nil, `$page = "one"
 $selected = []

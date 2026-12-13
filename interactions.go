@@ -67,6 +67,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 
 type fieldKey struct {
 	form, name string
+	tabID      string
 	anonymous  int
 }
 
@@ -187,7 +188,7 @@ func (s *Session) editField(el *Element, value any) *Result {
 	field := typedField{value: value, compType: strings.ToLower(el.Type)}
 	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		field.binding = b.Name
-		if key.name != "" && el.Type != "Tabs" {
+		if key.name != "" {
 			s.typed[key] = field
 		}
 		s.setState(b.Name, value)
@@ -574,7 +575,11 @@ func walkFields(root *Element, visit func(*Element, fieldKey)) {
 			return
 		}
 		key := fieldKey{form: form, name: fieldName(e)}
-		if key.name == "" {
+		if e.Type == "Tabs" {
+			// Local navigation is part of a snapshot, never a submitted field.
+			key.tabID, key.name = e.ID, ""
+		}
+		if key.name == "" && key.tabID == "" {
 			anonymous++
 			key.anonymous = anonymous
 		}

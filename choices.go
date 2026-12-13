@@ -165,20 +165,6 @@ func (cn *interactiveCore) choose(el *Element, index int) {
 	cn.applyEdit(el, next)
 }
 
-// Named tab sets keep their local selection across redraws. Inline sets
-// have no ID, so use their position in the current focus order.
-type tabKey struct {
-	id       string
-	position int
-}
-
-func tabsKey(e *Element, focus int) tabKey {
-	if e.ID != "" {
-		return tabKey{id: e.ID}
-	}
-	return tabKey{position: focus}
-}
-
 func activeTab(items []*Element, value string) int {
 	for i, item := range items {
 		if item.String("value") == value {
@@ -194,11 +180,7 @@ func (r *Renderer) tabsLines(e *Element, width int, focused bool) []string {
 		return []string{r.styled("(no tabs)", "2")}
 	}
 	idx := r.focusCount - 1
-	value := r.anyText(e.Get("value"))
-	if local, ok := r.tabs[tabsKey(e, idx)]; ok {
-		value = local
-	}
-	active := activeTab(items, value)
+	active := activeTab(items, r.anyText(e.Get("value")))
 	parts := make([]string, 0, len(items))
 	for i, item := range items {
 		label := " " + item.String("trigger") + " "
@@ -220,24 +202,15 @@ func (r *Renderer) tabsLines(e *Element, width int, focused bool) []string {
 	return append(lines, r.renderAny(items[active].Get("content"), width)...)
 }
 
-func (cn *interactiveCore) switchTab(el *Element, focus, dir, index int) {
+func (cn *interactiveCore) switchTab(el *Element, dir, index int) {
 	items := el.Elements("items")
 	if len(items) == 0 {
 		return
 	}
-	key := tabsKey(el, focus)
 	if dir != 0 {
 		index = (cn.cursor + dir + len(items)) % len(items)
 	}
-	value := items[index].String("value")
-	if _, bound := el.Get("value").(*Binding); bound {
-		cn.applyEdit(el, value)
-	} else {
-		if cn.tabs == nil {
-			cn.tabs = make(map[tabKey]string)
-		}
-		cn.tabs[key] = value
-	}
+	cn.applyEdit(el, items[index].String("value"))
 }
 
 // Wrap between controls, preserving the hit marker and complete label.

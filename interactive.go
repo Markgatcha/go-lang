@@ -114,7 +114,6 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 
 type interactiveCore struct {
 	controls   []*Element
-	tabs       map[tabKey]string
 	cursor     int
 	lastCursor int
 	s          *Session
@@ -205,7 +204,7 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	// Record controls while rendering so hidden tabs and closed modals
 	// never take keyboard focus or shift mouse indices.
 	r := NewRenderer(cn.width, cn.color, WithFocusIndex(*focus))
-	r.tabs, r.cursor = cn.tabs, cn.cursor
+	r.cursor = cn.cursor
 	r.controls = []*Element{}
 	lines, spans := r.hitMap(cn.s.Result())
 	if *focus > 0 && *focus >= len(r.controls) {
@@ -412,7 +411,7 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 		case horizontal && el.Type == "Slider":
 			cn.adjustSlider(el, dir)
 		case horizontal && el.Type == "Tabs":
-			cn.switchTab(el, *focus, dir, 0)
+			cn.switchTab(el, dir, 0)
 		case !horizontal:
 			move(dir)
 		}
@@ -445,7 +444,7 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 		case isGroupType(el.Type):
 			cn.choose(el, cn.cursor)
 		case el.Type == "Tabs":
-			cn.switchTab(el, *focus, 1, 0)
+			cn.switchTab(el, 1, 0)
 		case el.Type == "Button" || el.Type == "IconButton" || strings.HasSuffix(el.Type, "Item"):
 			cn.activate(el)
 		}
@@ -468,7 +467,7 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 				case isGroupType(sp.elem.Type):
 					cn.choose(sp.elem, sp.item)
 				case sp.elem.Type == "Tabs":
-					cn.switchTab(sp.elem, sp.idx, 0, sp.item)
+					cn.switchTab(sp.elem, 0, sp.item)
 				case sp.elem.Type == "Button" || sp.elem.Type == "IconButton":
 					cn.activate(sp.elem)
 				}

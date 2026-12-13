@@ -32,7 +32,6 @@ type Renderer struct {
 	targets  []hitSpan
 	controls []*Element // visible controls, in focus order
 	cursor   int        // option row within the focused group, -1 follows selection
-	tabs     map[tabKey]string
 
 	// gifCache memoizes decoded animated-GIF frames per src;
 	// animStart anchors frame selection to first render.
