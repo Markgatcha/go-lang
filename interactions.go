@@ -282,6 +282,17 @@ func (s *Session) runPlan(plan *Plan, el *Element) []Event {
 	if el != nil {
 		btnForm = s.keyOf(el).form
 	}
+	// A submit action can close or replace its own form before it
+	// emits the event. Capture the fields the user submitted first.
+	var submitted map[string]typedField
+	if len(s.typed) > 0 {
+		for _, step := range plan.Steps {
+			if step.Name == "ToAssistant" {
+				submitted = s.formFields(btnForm)
+				break
+			}
+		}
+	}
 	setInPlan := map[string]bool{}
 	for _, step := range plan.Steps {
 		switch step.Name {
@@ -319,7 +330,7 @@ func (s *Session) runPlan(plan *Plan, el *Element) []Event {
 				p.Set("context", step.Args[1])
 				ev.Params = p
 			}
-			s.attachFormState(&ev, btnForm, setInPlan)
+			s.attachFormState(&ev, btnForm, submitted, setInPlan)
 			s.events = append(s.events, ev)
 		case "OpenUrl":
 			url := ""
@@ -345,30 +356,40 @@ func (s *Session) runPlan(plan *Plan, el *Element) []Event {
 	return s.events[start:]
 }
 
-func (s *Session) attachFormState(ev *Event, btnForm string, setInPlan map[string]bool) {
-	if len(s.typed) > 0 {
-		// Include edits across panels, visiting the active panel last
-		// so its values take precedence over hidden namesakes.
-		fields := map[string]any{}
-		walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey) {
-			if key.form != btnForm || key.name == "" || !isInputField(el.Type) {
-				return
-			}
-			if f, ok := s.typed[key]; ok && f.matches(el) {
-				fields[key.name] = map[string]any{"value": f.value, "componentType": f.compType}
-			} else {
-				// An untouched active field also shadows its hidden namesake.
-				delete(fields, key.name)
-			}
-		})
-		if len(fields) > 0 {
-			ev.FormState = fields
-			if btnForm != "" {
-				ev.FormName = &btnForm
-				ev.FormState = map[string]any{btnForm: fields}
-			}
+func (s *Session) formFields(btnForm string) map[string]typedField {
+	// Include edits across panels, visiting the active panel last
+	// so its values take precedence over hidden namesakes.
+	fields := map[string]typedField{}
+	walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey) {
+		if key.form != btnForm || key.name == "" || !isInputField(el.Type) {
 			return
 		}
+		if f, ok := s.typed[key]; ok && f.matches(el) {
+			fields[key.name] = f
+		} else {
+			// An untouched active field also shadows its hidden namesake.
+			delete(fields, key.name)
+		}
+	})
+	return fields
+}
+
+func (s *Session) attachFormState(ev *Event, btnForm string, submitted map[string]typedField, setInPlan map[string]bool) {
+	if len(submitted) > 0 {
+		fields := make(map[string]any, len(submitted))
+		for name, field := range submitted {
+			// Earlier Set and Reset steps may have updated a binding.
+			if field.binding != "" {
+				field.value = s.overrides[field.binding]
+			}
+			fields[name] = map[string]any{"value": field.value, "componentType": field.compType}
+		}
+		ev.FormState = fields
+		if btnForm != "" {
+			ev.FormName = &btnForm
+			ev.FormState = map[string]any{btnForm: fields}
+		}
+		return
 	}
 	if len(setInPlan) > 0 {
 		fs := map[string]any{}

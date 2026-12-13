@@ -275,6 +275,24 @@ send = Button("Send",@ToAssistant("done"))
 	}
 }
 
+func TestSubmitBeforeFormDisappears(t *testing.T) {
+	s := NewSession(nil, `$done = false
+root = $done ? TextContent("Done") : Form("trip",[send],[Input("city")])
+send = Button("Send",Action([@Set($done,true),@ToAssistant("done")]))
+`, nil)
+	s.Type("city", "London")
+	checkTripField(t, s, "city", "London")
+}
+
+func checkTripField(t *testing.T, s *Session, name, want string) {
+	t.Helper()
+	fields, _ := s.Click("send")[0].FormState["trip"].(map[string]any)
+	field, _ := fields[name].(map[string]any)
+	if field["value"] != want {
+		t.Errorf("wrong submitted %s", name)
+	}
+}
+
 func TestActivePanelOwnsSharedFieldName(t *testing.T) {
 	s := NewSession(nil, `$tab = "one"
 root = Form("trip", [send], [tabs])
