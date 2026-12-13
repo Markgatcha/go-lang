@@ -69,6 +69,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 type fieldKey struct {
 	form, name string
 	path       string
+	occurrence int
 }
 
 type typedField struct {
@@ -675,6 +676,9 @@ func (s *Session) findInput(name string) *Element {
 }
 
 func walkFields(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
+	// Distinguish repeated inline fields within the same form and
+	// panel. Unrelated names and non-input controls do not count.
+	occurrences := make(map[fieldKey]int)
 	walkTree(root, state, func(e *Element, key fieldKey, hidden bool) {
 		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
 			return
@@ -682,6 +686,11 @@ func walkFields(root *Element, state *Renderer, visit func(*Element, fieldKey, b
 		// A tab selection belongs to the snapshot, not the submission.
 		if e.Type != "Tabs" {
 			key.name = fieldName(e)
+		}
+		if e.ID == "" && key.name != "" && isInputField(e.Type) {
+			n := occurrences[key]
+			occurrences[key] = n + 1
+			key.occurrence = n
 		}
 		visit(e, key, hidden)
 	})

@@ -342,6 +342,23 @@ second = Button("Other",@ToAssistant("other"))
 	}
 }
 
+func TestRepeatedInlineFieldNames(t *testing.T) {
+	s := NewSession(nil, `root = Form("trip",[send],[Input("city"),Select("city",["Paris"]),Input("city")])
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("city", "London")
+	checkTripField(t, s, "city", "London")
+	if strings.Count(RenderHTML(s.Result()), "London") != 1 {
+		t.Error("the edit should only appear in the first input")
+	}
+	driveKeys(t, s, "\t\tYork")
+	checkTripField(t, s, "city", "York")
+	html := RenderHTML(s.Result())
+	if !strings.Contains(html, "London") || !strings.Contains(html, "York") {
+		t.Error("inline fields must retain separate values")
+	}
+}
+
 func TestNamedTabItemReplacement(t *testing.T) {
 	s := NewSession(nil, `$next = false
 root = Form("trip",[toggle,send],[Tabs([page])])
