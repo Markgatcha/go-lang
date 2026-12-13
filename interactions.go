@@ -555,10 +555,20 @@ func walkTree(value any, form string, visit func(*Element, string)) {
 	}
 }
 
+// DatePicker is editable through Session.Type even though it has no
+// terminal keyboard handler. Buttons can receive focus but never edits.
+func isInputField(typ string) bool {
+	switch typ {
+	case "Input", "TextArea", "DatePicker", "Select", "Slider", "Tabs":
+		return true
+	}
+	return isGroupType(typ)
+}
+
 func (s *Session) findInput(name string) *Element {
 	var found *Element
 	walkTree(s.result.Root, "", func(e *Element, _ string) {
-		if !isFocusableType(e.Type) {
+		if !isInputField(e.Type) {
 			return
 		}
 		if e.ID == name || (found == nil && e.String("name") == name) {
@@ -573,7 +583,7 @@ func (s *Session) findInput(name string) *Element {
 func walkFields(root *Element, visit func(*Element, fieldKey)) {
 	anonymous := 0
 	walkTree(root, "", func(e *Element, form string) {
-		if !isFocusableType(e.Type) {
+		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
 			return
 		}
 		key := fieldKey{form: form, name: fieldName(e)}

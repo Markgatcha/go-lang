@@ -231,3 +231,22 @@ func TestNestedPanelEdits(t *testing.T) {
 		t.Fatal("lost text in nested panel")
 	}
 }
+
+func TestTypeFindsEditableFields(t *testing.T) {
+	s := NewSession(nil, `$city = ""
+root = Form("trip", [send], [IconButton("city",Icon("search")), Input("city",null,null,null,$city),date])
+date = DatePicker("departure")
+send = Button("Send",@ToAssistant("trip"))
+`, nil)
+	s.Type("city", "London")
+	if s.State()["$city"] != "London" {
+		t.Error("icon intercepted the named input edit")
+	}
+	s.Type("date", "2026-12-17")
+	event := s.Click("send")[0]
+	fields, _ := event.FormState["trip"].(map[string]any)
+	date, _ := fields["departure"].(map[string]any)
+	if date["value"] != "2026-12-17" {
+		t.Errorf("missing date in trip: %+v", event)
+	}
+}
