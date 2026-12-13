@@ -105,7 +105,7 @@ func (r *Renderer) groupLines(e *Element, width int, focused bool) []string {
 				line = "  " + line
 			}
 		} else {
-			line = r.groupItemLine(item, checked, kind, i == cursor)
+			line = r.groupItemLine(item, checked, kind, i == cursor, width)
 			if disabledChoice(item) {
 				line = r.styled(line+" (disabled)", "2")
 			}

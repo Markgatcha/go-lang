@@ -493,11 +493,11 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 	case "CheckBoxGroup", "RadioGroup", "SwitchGroup", "Chips", "OptionCards":
 		return r.groupLines(e, width, focused)
 	case "CheckBoxItem":
-		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "checkbox", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "checkbox", focused, width), width)}
 	case "RadioItem":
-		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "radio", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "radio", focused, width), width)}
 	case "SwitchItem":
-		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "switch", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "switch", focused, width), width)}
 	case "Image":
 		return r.imageLines(e, width)
 	case "CodeBlock":
@@ -1133,7 +1133,7 @@ func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	return []string{truncVis(prefix+b.String()+suffix, width)}
 }
 
-func (r *Renderer) groupItemLine(it any, checked bool, kind string, focused bool) string {
+func (r *Renderer) groupItemLine(it any, checked bool, kind string, focused bool, width int) string {
 	label := itemLabelAny(r, it)
 	var line string
 	switch kind {
@@ -1144,6 +1144,19 @@ func (r *Renderer) groupItemLine(it any, checked bool, kind string, focused bool
 			line = "( ) " + label
 		}
 	case "switch":
+		// Move the state ahead of the label when the longer " (off)"
+		// suffix would be clipped. Keep the label aligned on toggle.
+		if visLen(label)+10 > width {
+			cursor := " "
+			if focused {
+				cursor = ">"
+			}
+			state := "OFF "
+			if checked {
+				state = r.styled("ON  ", "38;5;84")
+			}
+			return cursor + state + label
+		}
 		if checked {
 			line = r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
 		} else {

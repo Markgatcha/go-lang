@@ -161,6 +161,17 @@ func TestNightline(t *testing.T) {
 	}
 }
 
+func TestNightlineNarrowSwitch(t *testing.T) {
+	s := NewSession(nil, string(NightlineExample), nil)
+	for _, want := range []string{"OFF Flexible +£12", "ON  Flexible +£12"} {
+		frame := NewRenderer(24, false).Render(s.Result())
+		if !strings.Contains(frame, want) {
+			t.Fatalf("missing %q in\n%s", want, frame)
+		}
+		s.Type("flex", []any{"flex"})
+	}
+}
+
 func TestLongSelectShowsCurrentLabel(t *testing.T) {
 	s := NewSession(nil, `$station = "e6"
 root = Select("station",["a","b","c","d","e",SelectItem("e6","East End")],null,null,$station)
