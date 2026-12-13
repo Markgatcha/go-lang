@@ -222,7 +222,11 @@ func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	// A conditional can reuse the same form and name for a different
 	// field. Never transfer an edit into or out of a password input.
 	if edit.password != passwordInput(el) {
-		delete(s.typed, key)
+		// A separate tab may still own this edit. Only discard it if
+		// the original field was replaced throughout the form.
+		if !s.hasField(key, edit) {
+			delete(s.typed, key)
+		}
 		return
 	}
 	if edit.binding != "" || edit.compType != strings.ToLower(el.Type) {
@@ -239,6 +243,16 @@ func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	// Statement aliases may share their original props.
 	el.Props = el.Props.clone()
 	el.Props.Set(fieldPropName(el), value)
+}
+
+func (s *Session) hasField(key fieldKey, edit typedField) bool {
+	found := false
+	walkFields(s.result.Root, func(el *Element, candidate fieldKey) {
+		if candidate == key && strings.EqualFold(el.Type, edit.compType) && passwordInput(el) == edit.password {
+			found = true
+		}
+	})
+	return found
 }
 
 func passwordInput(el *Element) bool {

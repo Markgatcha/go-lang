@@ -255,6 +255,25 @@ func TestNestedPanelEdits(t *testing.T) {
 	}
 }
 
+func TestInactivePanelKeepsFormEdit(t *testing.T) {
+	s := NewSession(nil, `root = Form("trip", [send], [tabs])
+tabs = Tabs([TabItem("one","One",Input("entry",null,"password")),TabItem("two","Two",Select("entry",["first","second"]))])
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	for _, step := range []struct{ keys, want string }{
+		{"\tsample", "sample"},
+		{"\x1b[C\t\x1b[B\x1b[B", "second"},
+	} {
+		driveKeys(t, s, step.keys)
+		event := s.Click("send")[0]
+		fields, _ := event.FormState["trip"].(map[string]any)
+		entry, _ := fields["entry"].(map[string]any)
+		if entry["value"] != step.want {
+			t.Error("inactive tab dropped the active edit")
+		}
+	}
+}
+
 func TestTypeFindsEditableFields(t *testing.T) {
 	s := NewSession(nil, `$city = ""
 root = Form("trip", [send], [IconButton("city",Icon("search")), Input("city",null,null,null,$city),date])
