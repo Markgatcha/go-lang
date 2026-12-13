@@ -305,6 +305,19 @@ send = Button("Send",@ToAssistant("done"))
 	checkTripField(t, s, "city", "London")
 }
 
+func TestVisibleFieldAcrossTabSets(t *testing.T) {
+	s := NewSession(nil, `root = Form("trip",[send],[a,b])
+a = Tabs([TabItem("one","First",Input("city"))])
+b = Tabs([TabItem("two","Second",TextContent("other")),TabItem("three","Third",Input("city"))])
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("city", "London")
+	if !strings.Contains(RenderHTML(s.Result()), "London") {
+		t.Error("edited a hidden field")
+	}
+	checkTripField(t, s, "city", "London")
+}
+
 func TestActivePanelOwnsSharedFieldName(t *testing.T) {
 	s := NewSession(nil, `$tab = "one"
 root = Form("trip", [send], [tabs])

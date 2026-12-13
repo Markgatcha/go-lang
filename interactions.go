@@ -215,7 +215,7 @@ func (s *Session) updateResult(result *Result) {
 	}
 }
 
-func (s *Session) restoreEdit(el *Element, key fieldKey) {
+func (s *Session) restoreEdit(el *Element, key fieldKey, _ bool) {
 	edit, ok := s.typed[key]
 	if !ok || !isInputField(el.Type) {
 		return
@@ -357,18 +357,23 @@ func (s *Session) runPlan(plan *Plan, el *Element) []Event {
 }
 
 func (s *Session) formFields(btnForm string) map[string]typedField {
-	// Include edits across panels, visiting the active panel last
-	// so its values take precedence over hidden namesakes.
+	// A visible field shadows any hidden namesake across the entire
+	// form, even if the visible field hasn't been edited yet.
 	fields := map[string]typedField{}
-	walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey) {
+	visible := map[string]bool{}
+	walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey, hidden bool) {
 		if key.form != btnForm || key.name == "" || !isInputField(el.Type) {
 			return
 		}
+		if hidden && visible[key.name] {
+			return
+		}
+		if !hidden && !visible[key.name] {
+			delete(fields, key.name)
+			visible[key.name] = true
+		}
 		if f, ok := s.typed[key]; ok && f.matches(el) {
 			fields[key.name] = f
-		} else {
-			// An untouched active field also shadows its hidden namesake.
-			delete(fields, key.name)
 		}
 	})
 	return fields
@@ -565,48 +570,47 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
-func walkTree(value any, scope fieldKey, activeLast *Renderer, visit func(*Element, fieldKey)) {
-	switch v := value.(type) {
-	case *Element:
-		if v == nil {
-			return
-		}
-		if v.Type == "Form" && v.String("name") != "" {
-			scope.form = v.String("name")
-		}
-		visit(v, scope)
-		if v.Type == "Tabs" {
-			items := v.Elements("items")
-			active := -1
-			if activeLast != nil && len(items) > 0 {
-				active = activeTab(items, activeLast.anyText(v.Get("value")))
+func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
+	var walk func(any, fieldKey, bool)
+	walk = func(value any, scope fieldKey, hidden bool) {
+		switch v := value.(type) {
+		case *Element:
+			if v == nil {
+				return
 			}
-			scope.panel += "\x00" + v.ID
-			for i, item := range items {
-				if i != active {
-					walkTree(item, scope, activeLast, visit)
+			if v.Type == "Form" && v.String("name") != "" {
+				scope.form = v.String("name")
+			}
+			visit(v, scope, hidden)
+			if v.Type == "Tabs" {
+				items := v.Elements("items")
+				active := -1
+				if state != nil {
+					active = activeTab(items, state.anyText(v.Get("value")))
 				}
+				scope.panel += "\x00" + v.ID
+				for i, item := range items {
+					walk(item, scope, hidden || i != active)
+				}
+				return
 			}
-			if active >= 0 {
-				walkTree(items[active], scope, activeLast, visit)
+			if v.Type == "TabItem" {
+				scope.panel += "\x00" + v.String("value")
 			}
-			return
-		}
-		if v.Type == "TabItem" {
-			scope.panel += "\x00" + v.String("value")
-		}
-		for _, child := range v.Props.All() {
-			walkTree(child, scope, activeLast, visit)
-		}
-	case []any:
-		for _, child := range v {
-			walkTree(child, scope, activeLast, visit)
-		}
-	case *Object:
-		for _, child := range v.All() {
-			walkTree(child, scope, activeLast, visit)
+			for _, child := range v.Props.All() {
+				walk(child, scope, hidden)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child, scope, hidden)
+			}
+		case *Object:
+			for _, child := range v.All() {
+				walk(child, scope, hidden)
+			}
 		}
 	}
+	walk(root, fieldKey{}, false)
 }
 
 // DatePicker is editable through Session.Type even though it has no
@@ -620,32 +624,37 @@ func isInputField(typ string) bool {
 }
 
 func (s *Session) findInput(name string) *Element {
-	var byID, byName *Element
-	var first fieldKey
-	walkTree(s.result.Root, fieldKey{}, &Renderer{state: s.State()}, func(e *Element, scope fieldKey) {
+	var byID, byName, fallback *Element
+	walkTree(s.result.Root, &Renderer{state: s.State()}, func(e *Element, _ fieldKey, hidden bool) {
 		if !isInputField(e.Type) {
 			return
 		}
 		if e.ID == name {
 			byID = e
 		}
-		// Preserve first-form lookup. Within it the active panel is
-		// visited last, just as it is when collecting form values.
-		if e.String("name") == name && (byName == nil || (scope.form == first.form && scope.panel != first.panel)) {
-			byName, first = e, scope
+		if e.String("name") == name {
+			if !hidden && byName == nil {
+				byName = e
+			}
+			if fallback == nil {
+				fallback = e
+			}
 		}
 	})
 	if byID != nil {
 		return byID
 	}
-	return byName
+	if byName != nil {
+		return byName
+	}
+	return fallback
 }
 
 // Count anonymous controls across the whole tree, including hidden
 // panels, so a tab switch does not transfer a selection to another field.
-func walkFields(root *Element, activeLast *Renderer, visit func(*Element, fieldKey)) {
+func walkFields(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
 	anonymous := 0
-	walkTree(root, fieldKey{}, activeLast, func(e *Element, key fieldKey) {
+	walkTree(root, state, func(e *Element, key fieldKey, hidden bool) {
 		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
 			return
 		}
@@ -663,13 +672,13 @@ func walkFields(root *Element, activeLast *Renderer, visit func(*Element, fieldK
 			anonymous++
 			key.anonymous = anonymous
 		}
-		visit(e, key)
+		visit(e, key, hidden)
 	})
 }
 
 func (s *Session) keyOf(target *Element) fieldKey {
 	found := fieldKey{name: fieldName(target)}
-	walkFields(s.result.Root, nil, func(e *Element, key fieldKey) {
+	walkFields(s.result.Root, nil, func(e *Element, key fieldKey, _ bool) {
 		if e == target || (target.ID != "" && e.ID == target.ID) {
 			found = key
 		}

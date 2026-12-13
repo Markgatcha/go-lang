@@ -741,7 +741,7 @@ func (r *Renderer) hitMap(result *Result) ([]string, []hitSpan) {
 // interactive playback ticker).
 func (cn *interactiveCore) hasAnimatedGIF() bool {
 	found := false
-	walkTree(cn.s.Result().Root, fieldKey{}, nil, func(e *Element, _ fieldKey) {
+	walkTree(cn.s.Result().Root, nil, func(e *Element, _ fieldKey, _ bool) {
 		if found {
 			return
 		}
