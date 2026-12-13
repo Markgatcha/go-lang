@@ -589,6 +589,11 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 				scope.path = v.ID
 				path = path[len(path):]
 			}
+			// A TabItem statement can render a different panel when
+			// its value changes. Qualify both named and inline panels.
+			if v.Type == "TabItem" {
+				scope.path += ":" + strconv.Quote(v.String("value"))
+			}
 			key := scope
 			if v.Type == "Tabs" || v.String("name") == "" {
 				key.path += string(path)
@@ -601,9 +606,7 @@ func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, boo
 					active = activeTab(items, state.anyText(v.Get("value")))
 				}
 				for i, item := range items {
-					panel := key
-					panel.path += ":" + strconv.Quote(item.String("value"))
-					walk(item, panel, path[len(path):], hidden || i != active)
+					walk(item, key, path[len(path):], hidden || i != active)
 				}
 				return
 			}

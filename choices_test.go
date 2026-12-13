@@ -342,6 +342,23 @@ second = Button("Other",@ToAssistant("other"))
 	}
 }
 
+func TestNamedTabItemReplacement(t *testing.T) {
+	s := NewSession(nil, `$next = false
+root = Form("trip",[toggle,send],[Tabs([page])])
+page = TabItem($next ? "two" : "one","City",Input("city"))
+toggle = Button("Toggle",@Set($next,!$next))
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("city", "London")
+	checkTripField(t, s, "city", "London")
+	s.Click("toggle")
+	if strings.Contains(RenderHTML(s.Result()), "London") || s.Click("send")[0].FormState != nil {
+		t.Error("replacement tab inherited an edit")
+	}
+	s.Click("toggle")
+	checkTripField(t, s, "city", "London")
+}
+
 func TestReorderedInlineInputs(t *testing.T) {
 	s := NewSession(nil, `$extra = false
 root = Form("trip",[toggle,send],$extra ? [Input("country"),Input("city")] : [Input("city")])
