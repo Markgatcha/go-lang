@@ -227,7 +227,6 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	}
 	cn.controls = r.controls
 	cn.cursor = r.cursor
-	focusables := cn.controls
 	total := len(lines)
 	cn.contentLines = total
 	maxVis := cn.maxVisibleLines()
@@ -261,33 +260,7 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	}
 	visible := lines[start:end]
 	spans = windowSpans(spans, start, maxVis)
-	footer := " interactive UI · Tab focus · q quit "
-	if len(focusables) > 0 {
-		el := focusables[*focus]
-		hint := "Tab focus · q quit"
-		switch el.Type {
-		case "Input", "TextArea":
-			hint = "type to edit · Tab focus · Esc/Ctrl-C quit"
-		case "Button", "IconButton":
-			hint = "Enter/click to run · Tab focus · q quit"
-		case "Select":
-			hint = "Up/Down choose · Tab focus · q quit"
-		case "Slider":
-			hint = "Left/Right adjust · Tab focus · q quit"
-		case "Tabs":
-			hint = "Left/Right panel · Tab focus · q quit"
-		case "RadioGroup", "CheckBoxGroup", "SwitchGroup", "Chips", "OptionCards":
-			hint = "Arrows move · Space select · Tab focus · q quit"
-		}
-		footer = fmt.Sprintf(" [%s: %s] %s ", el.Type, focusLabel(el), hint)
-		if visLen(footer) > cn.width {
-			footer = " " + hint
-		}
-	}
-	if cn.scrollOffset > 0 {
-		// Put the indicator first so width truncation cannot cut it.
-		footer = fmt.Sprintf(" scroll %d/%d ·%s", cn.scrollOffset, total, footer)
-	}
+	footer := cn.footer(cn.currentElem(*focus), total)
 	var b strings.Builder
 	b.WriteString("\x1b[H")
 	for i, l := range visible {
@@ -302,6 +275,46 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	b.WriteString("\x1b[2K" + truncVis(footer, cn.width) + "\x1b[J")
 	_, _ = io.WriteString(cn.out, b.String())
 	return spans
+}
+
+// Reserve space for navigation and quit before adding the focus label.
+func (cn *interactiveCore) footer(el *Element, total int) string {
+	position, shortPosition := "", ""
+	if cn.scrollOffset > 0 {
+		shortPosition = fmt.Sprintf("%d/%d ", cn.scrollOffset, total)
+		position = "scroll " + shortPosition + "· "
+	}
+	label, action, compact, quit := "interactive UI · ", "", "", "q quit"
+	if el != nil {
+		label = fmt.Sprintf("[%s: %s] ", el.Type, focusLabel(el))
+		switch el.Type {
+		case "Input", "TextArea":
+			action, quit = "type to edit · ", "Esc quit"
+		case "Button", "IconButton":
+			action, compact = "Enter/click to run · ", "Enter · "
+		case "Select":
+			action, compact = "Up/Down choose · ", "↑↓ · "
+		case "Slider":
+			action, compact = "Left/Right adjust · ", "←→ · "
+		case "Tabs":
+			action, compact = "Left/Right panel · ", "←→ · "
+		case "RadioGroup", "CheckBoxGroup", "SwitchGroup", "Chips", "OptionCards":
+			action, compact = "Arrows move · Space select · ", "↕ Space · "
+		}
+	}
+	keys := "Tab focus · " + quit
+	for _, hint := range []string{
+		" " + position + label + action + keys,
+		" " + position + action + keys,
+		shortPosition + compact + keys,
+		compact + "Tab · " + quit,
+		keys,
+	} {
+		if visLen(hint) <= cn.width {
+			return hint
+		}
+	}
+	return quit
 }
 
 // windowSpans shifts hit spans from content rows to visible

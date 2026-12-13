@@ -118,6 +118,24 @@ func TestWindowSpansShiftsAndClips(t *testing.T) {
 	}
 }
 
+func TestNarrowFooter(t *testing.T) {
+	for _, width := range []int{24, 38, 72} {
+		for _, offset := range []int{0, 12} {
+			cn := interactiveCore{width: width, scrollOffset: offset}
+			for typ, key := range map[string]string{"CheckBoxGroup": "Space", "Button": "Enter", "Tabs": "Tab", "Input": "Esc"} {
+				hint := cn.footer(&Element{Type: typ, Props: NewObject()}, 60)
+				quit := "q quit"
+				if typ == "Input" {
+					quit = "Esc quit"
+				}
+				if visLen(hint) > width || !strings.Contains(hint, key) || !strings.Contains(hint, "Tab") || !strings.Contains(hint, quit) {
+					t.Errorf("%s at %d columns: %q", typ, width, hint)
+				}
+			}
+		}
+	}
+}
+
 func TestInteractiveScrollRendersWindow(t *testing.T) {
 	lib := TerminalLibrary()
 	s := NewSession(lib, tallSource(60), nil)
