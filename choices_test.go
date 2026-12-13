@@ -293,6 +293,18 @@ func checkTripField(t *testing.T, s *Session, name, want string) {
 	}
 }
 
+func TestSharedInputStatementAcrossTabs(t *testing.T) {
+	s := NewSession(nil, `root = Form("trip",[send],[tabs])
+tabs = Tabs([TabItem("one","One",city),TabItem("two","Two",city)])
+city = Input("city")
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+	s.Type("city", "London")
+	checkTripField(t, s, "city", "London")
+	s.Type("tabs", "two")
+	checkTripField(t, s, "city", "London")
+}
+
 func TestActivePanelOwnsSharedFieldName(t *testing.T) {
 	s := NewSession(nil, `$tab = "one"
 root = Form("trip", [send], [tabs])

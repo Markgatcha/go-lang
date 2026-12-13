@@ -650,6 +650,11 @@ func walkFields(root *Element, activeLast *Renderer, visit func(*Element, fieldK
 			return
 		}
 		key.name = fieldName(e)
+		// Repeated references to a statement share one element, even
+		// when the form renders it in several panels.
+		if e.ID != "" {
+			key.panel = e.ID
+		}
 		if e.Type == "Tabs" {
 			// Local navigation is part of a snapshot, never a submitted field.
 			key.tabID, key.name = e.ID, ""
