@@ -341,7 +341,7 @@ func (cn *interactiveCore) fieldValue(el *Element) any {
 		return cn.s.State()[b.Name]
 	}
 	if passwordInput(el) {
-		if edit, ok := cn.s.typed[cn.s.keyOf(el)]; ok {
+		if edit := cn.s.typed[cn.s.keyOf(el)]; edit.password && edit.binding == "" {
 			return edit.value
 		}
 	}

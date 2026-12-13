@@ -11,7 +11,7 @@ import (
 func driveKeys(t *testing.T, s *Session, keys string) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := s.RunInteractive(&out, strings.NewReader(keys+"q"), 72, false); err != nil {
+	if err := s.RunInteractive(&out, strings.NewReader(keys+"\x03"), 72, false); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -220,6 +220,29 @@ func TestPasswordSnapshot(t *testing.T) {
 			if err != nil || bytes.Contains(data, []byte("sample")) {
 				t.Error("unbound password should stay private to form edits")
 			}
+		}
+	}
+}
+
+func TestReplacedPasswordInput(t *testing.T) {
+	for _, previous := range []string{`Select("entry",["first","second"])`, `Input("entry")`} {
+		s := NewSession(nil, `$next = false
+root = Form("details", [toggle,send], [field])
+field = $next ? Input("entry",null,"password") : `+previous+`
+toggle = Button("Toggle",@Set($next,!$next))
+send = Button("Send",@ToAssistant("done"))
+`, nil)
+		s.Type("field", "first")
+		s.Click("toggle")
+		driveKeys(t, s, "sample")
+		event := s.Click("send")[0]
+		fields := event.FormState["details"].(map[string]any)
+		if fields["entry"].(map[string]any)["value"] != "sample" {
+			t.Error("replacement field inherited previous input")
+		}
+		s.Click("toggle")
+		if strings.Contains(RenderHTML(s.Result()), "sample") {
+			t.Error("password inherited by replacement input")
 		}
 	}
 }

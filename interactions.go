@@ -75,6 +75,7 @@ type typedField struct {
 	value    any
 	binding  string
 	compType string
+	password bool
 }
 
 // Session drives one parsed program through user interactions.
@@ -185,7 +186,7 @@ func (s *Session) Type(inputName string, value any) *Result {
 
 func (s *Session) editField(el *Element, value any) *Result {
 	key := s.keyOf(el)
-	field := typedField{value: value, compType: strings.ToLower(el.Type)}
+	field := typedField{value: value, compType: strings.ToLower(el.Type), password: passwordInput(el)}
 	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		field.binding = b.Name
 		if key.name != "" {
@@ -215,7 +216,16 @@ func (s *Session) updateResult(result *Result) {
 
 func (s *Session) restoreEdit(el *Element, key fieldKey) {
 	edit, ok := s.typed[key]
-	if !ok || edit.binding != "" || edit.compType != strings.ToLower(el.Type) {
+	if !ok || !isInputField(el.Type) {
+		return
+	}
+	// A conditional can reuse the same form and name for a different
+	// field. Never transfer an edit into or out of a password input.
+	if edit.password != passwordInput(el) {
+		delete(s.typed, key)
+		return
+	}
+	if edit.binding != "" || edit.compType != strings.ToLower(el.Type) {
 		return
 	}
 	if _, bound := fieldProp(el).(*Binding); bound {
