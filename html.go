@@ -112,8 +112,7 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		return "<div class=\"unknown\">&lt;" + htmlEsc(e.Type) + "&gt; (unknown component)</div>"
 	}
 	str := func(name string) string { return htmlEsc(e.String(name)) }
-	elems := func(name string) string { return renderHTMLAny(anyListOf(e.Get(name)), state) }
-	_ = elems
+	r := Renderer{state: state}
 	switch e.Type {
 	case "Stack":
 		dir := e.String("direction")
@@ -169,13 +168,9 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		}
 		return out
 	case "Input":
-		val := anyTextOf(e.Get("value"))
-		if b, ok := e.Get("value").(*Binding); ok {
-			if state != nil {
-				if sv, ok2 := state[b.Name]; ok2 {
-					val = anyTextOf(sv)
-				}
-			}
+		val := ""
+		if !passwordInput(e) {
+			val = r.anyText(e.Get("value"))
 		}
 		typ := e.String("type")
 		if typ == "" {
@@ -183,16 +178,17 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		}
 		return fmt.Sprintf("<input name=\"%s\" type=\"%s\" placeholder=\"%s\" value=\"%s\">", str("name"), htmlEsc(typ), str("placeholder"), htmlEsc(val))
 	case "TextArea":
-		val := anyTextOf(e.Get("value"))
+		val := r.anyText(e.Get("value"))
 		return fmt.Sprintf("<textarea name=\"%s\" placeholder=\"%s\">%s</textarea>", str("name"), str("placeholder"), htmlEsc(val))
 	case "Select":
 		out := "<select name=\"" + str("name") + "\">"
-		selected := anyTextOf(e.Get("value"))
-		for _, item := range anyListOf(e.Get("items")) {
+		items := anyListOf(e.Get("items"))
+		selected := r.selectedIndex(items, r.anyText(e.Get("value")))
+		for i, item := range items {
 			label := itemLabelHTML(item)
 			value := itemValueHTML(item)
 			sel := ""
-			if label == selected || value == selected {
+			if i == selected {
 				sel = " selected"
 			}
 			out += fmt.Sprintf("<option value=\"%s\"%s>%s</option>", htmlEsc(value), sel, htmlEsc(label))
@@ -228,15 +224,16 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 		}
 		var b strings.Builder
 		b.WriteString("<div><nav>")
+		active := activeTab(items, r.anyText(e.Get("value")))
 		for i, it := range items {
 			style := ""
-			if i == 0 {
+			if i == active {
 				style = " style=\"font-weight:700\""
 			}
 			b.WriteString(fmt.Sprintf("<button%s>%s</button> ", style, htmlEsc(it.String("trigger"))))
 		}
 		b.WriteString("</nav>")
-		b.WriteString(renderHTMLAny(items[0].Get("content"), state))
+		b.WriteString(renderHTMLAny(items[active].Get("content"), state))
 		b.WriteString("</div>")
 		return b.String()
 	case "Table":
@@ -380,7 +377,7 @@ func renderHTMLElement(e *Element, state map[string]any) string {
 	case "OptionCard":
 		return htmlOptionCardLine(e, false)
 	case "OptionCards":
-		return htmlOptionCards(e)
+		return htmlOptionCards(e, state)
 	case "Carousel":
 		return htmlCarouselPro(e, state)
 	case "MarkDownRenderer":

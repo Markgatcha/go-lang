@@ -186,27 +186,10 @@ func htmlChoiceGroup(e *Element, state map[string]any) string {
 	if n := e.String("name"); n != "" {
 		nameAttr = " name=\"" + htmlEsc(n) + "\""
 	}
-	rawVal := e.Get("value")
-	if b, ok := rawVal.(*Binding); ok && state != nil {
-		if sv, ok2 := state[b.Name]; ok2 {
-			rawVal = sv
-		}
-	}
-	sel := map[string]bool{}
-	for _, v := range anyListOf(rawVal) {
-		sel[anyTextOf(v)] = true
-	}
+	sel := selectedSet(&Renderer{state: state}, e)
 	var b strings.Builder
 	for _, item := range anyListOf(e.Get("items")) {
-		checked := false
-		if el, ok := item.(*Element); ok && el != nil && el.Props != nil {
-			if cv, present := el.Props.Get("checked"); present && truthy(cv) {
-				checked = true
-			}
-		}
-		if !checked && sel[itemValueHTML(item)] {
-			checked = true
-		}
+		checked := sel[itemValueHTML(item)]
 		checkedAttr, ariaChecked, roleAttr := "", "", ""
 		if checked {
 			checkedAttr = " checked"

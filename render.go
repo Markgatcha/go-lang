@@ -26,11 +26,12 @@ type Renderer struct {
 	focusCount int
 	legacySeen bool
 	state      map[string]any
-	typed      map[string]any // host-typed field values by input name (interactive hosts)
 
 	// A non-nil targets slice enables hit testing. Record dimensions
 	// at the actual layout width, before parents add borders and padding.
-	targets []hitSpan
+	targets  []hitSpan
+	controls []*Element // visible controls, in focus order
+	cursor   int        // option row within the focused group, -1 follows selection
 
 	// gifCache memoizes decoded animated-GIF frames per src;
 	// animStart anchors frame selection to first render.
@@ -69,7 +70,7 @@ func NewRenderer(width int, color bool, opts ...RendererOption) *Renderer {
 	if width < 8 {
 		width = 8
 	}
-	r := &Renderer{Width: width, Color: color, FocusIndex: -1}
+	r := &Renderer{Width: width, Color: color, FocusIndex: -1, cursor: -1}
 	for _, opt := range opts {
 		opt(r)
 	}
@@ -120,6 +121,7 @@ func (r *Renderer) renderRoot(root *Element) []string {
 	r.focusCount = 0
 	r.legacySeen = false
 	r.targets = r.targets[:0]
+	r.controls = r.controls[:0]
 	if root == nil {
 		return []string{truncVis("(waiting for OpenUI Lang...)", r.Width)}
 	}
@@ -353,10 +355,9 @@ func planNames(p *Plan) string {
 func (r *Renderer) renderElement(e *Element, width int) []string {
 	idx := r.focusCount
 	lines := r.renderElementBody(e, width)
-	if r.targets != nil && e != nil && isFocusableType(e.Type) {
+	if r.targets != nil && e != nil && isFocusableType(e.Type) && e.Type != "Tabs" && !isGroupType(e.Type) {
 		// Private CSI markers survive zero-width layout operations and
 		// cannot be mistaken for 256-color foreground sequences.
-		marker := fmt.Sprintf("\x1b[?%dz", len(r.targets))
 		if len(lines) == 0 {
 			lines = []string{""}
 		}
@@ -364,10 +365,18 @@ func (r *Renderer) renderElement(e *Element, width int) []string {
 		for _, line := range lines {
 			span.col1 = max(span.col1, visLen(line))
 		}
-		r.targets = append(r.targets, span)
-		lines[0] = marker + lines[0]
+		lines[0] = r.markTarget(lines[0], span)
 	}
 	return lines
+}
+
+func (r *Renderer) markTarget(line string, span hitSpan) string {
+	if r.targets == nil {
+		return line
+	}
+	id := len(r.targets)
+	r.targets = append(r.targets, span)
+	return markerPrefix + strconv.Itoa(id) + "z" + line
 }
 
 func (r *Renderer) renderElementBody(e *Element, width int) []string {
@@ -382,6 +391,9 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 	}
 	focused := false
 	if isFocusableType(e.Type) {
+		if r.controls != nil {
+			r.controls = append(r.controls, e)
+		}
 		idx := r.focusCount
 		r.focusCount++
 		if r.FocusIndex >= 0 {
@@ -457,7 +469,7 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 	case "Buttons":
 		return r.buttonsLines(e, width)
 	case "Tabs":
-		return r.tabsLines(e, width)
+		return r.tabsLines(e, width, focused)
 	case "Table":
 		return r.tableLines2(e, width)
 	case "EditableTable":
@@ -478,18 +490,14 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.modalLines(e, width)
 	case "Slider":
 		return r.sliderLines(e, width, focused)
-	case "CheckBoxGroup":
-		return r.groupLines(e, width, "checkbox", focused)
-	case "RadioGroup":
-		return r.groupLines(e, width, "radio", focused)
-	case "SwitchGroup":
-		return r.groupLines(e, width, "switch", focused)
+	case "CheckBoxGroup", "RadioGroup", "SwitchGroup", "Chips", "OptionCards":
+		return r.groupLines(e, width, focused)
 	case "CheckBoxItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "checkbox", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "checkbox", focused, width), width)}
 	case "RadioItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "radio", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "radio", focused, width), width)}
 	case "SwitchItem":
-		return []string{truncVis(r.groupItemLine(e, map[string]bool{}, "switch", focused), width)}
+		return []string{truncVis(r.groupItemLine(e, e.Bool("checked"), "switch", focused, width), width)}
 	case "Image":
 		return r.imageLines(e, width)
 	case "CodeBlock":
@@ -508,8 +516,6 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return r.textCalloutLines(e, width)
 	case "TagBlock":
 		return r.tagBlockLines(e, width)
-	case "Chips":
-		return r.chipsLines(e, width, focused)
 	case "ChipItem":
 		return []string{truncVis(r.chipLine(e, false, focused), width)}
 	case "IconButton":
@@ -548,8 +554,6 @@ func (r *Renderer) renderElementBody(e *Element, width int) []string {
 		return []string{truncVis("- "+e.String("title")+" - "+e.String("details"), width)}
 	case "OptionCard":
 		return []string{truncVis(r.optionCardLine(e, false), width)}
-	case "OptionCards":
-		return r.optionCardsLines(e, width, focused)
 	case "Carousel":
 		return r.carouselLines(e, width)
 	case "MarkDownRenderer":
@@ -641,7 +645,7 @@ func (r *Renderer) stackLines(children []*Element, width int, dir string, gap in
 	if dir == "row" {
 		return r.rowLines(children, width, gap)
 	}
-	var lines []string
+	lines := make([]string, 0, len(children)*(1+gap))
 	for i, ch := range children {
 		bl := r.renderElement(ch, width)
 		if i > 0 {
@@ -664,8 +668,26 @@ func (r *Renderer) rowLines(children []*Element, width int, gap int) []string {
 	}
 	sep := 2
 	colW := (width - sep*(n-1)) / n
-	if colW < 8 {
-		colW = 8
+	// Reflow before rendering so narrow layouts keep the same focus
+	// sequence and every control is measured at its final width.
+	for _, child := range children {
+		if child == nil {
+			continue
+		}
+		minWidth := 8
+		switch child.Type {
+		case "Card", "Form", "FormControl":
+			minWidth = 24
+		case "Metric":
+			valueWidth := visLen(r.anyText(child.Get("value")))
+			if trend := child.String("trend"); trend != "" {
+				valueWidth += 1 + visLen(trend)
+			}
+			minWidth = max(minWidth, visLen(child.String("label")), valueWidth)
+		}
+		if colW < minWidth {
+			return r.stackLines(children, width, "column", min(gap, 1))
+		}
 	}
 	blocks := make([][]string, n)
 	height := 0
@@ -675,7 +697,7 @@ func (r *Renderer) rowLines(children []*Element, width int, gap int) []string {
 			height = len(blocks[i])
 		}
 	}
-	var lines []string
+	lines := make([]string, 0, height)
 	for row := range height {
 		parts := make([]string, 0, n)
 		for i := 0; i < n; i++ {
@@ -747,22 +769,6 @@ func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []strin
 	if padding < 0 {
 		padding = 0
 	}
-	if borderStyle == "" && padding == 0 {
-		// Legacy path: byte-identical to the historical rendering,
-		// normal corners colored with borderCode.
-		code := borderCode(variant)
-		innerW := width - 4
-		if innerW < 6 {
-			return r.stackLines(e.Elements("children"), width, dir, gap)
-		}
-		inner := r.stackLines(e.Elements("children"), innerW, dir, gap)
-		lines := []string{r.styled("┌"+strings.Repeat("─", innerW+2)+"┐", code)}
-		for _, cl := range inner {
-			lines = append(lines, r.styled("│", code)+" "+fitVis(cl, innerW)+" "+r.styled("│", code))
-		}
-		lines = append(lines, r.styled("└"+strings.Repeat("─", innerW+2)+"┘", code))
-		return lines
-	}
 	// Opt-in bordered path: border="rounded"|"normal"|"double"
 	// selects the corner and edge glyphs and colors them with
 	// borderCodeFor; padding adds extra inner horizontal padding
@@ -791,12 +797,21 @@ func (r *Renderer) cardLines(e *Element, width int, dir string, gap int) []strin
 	}
 	contentW := innerW - 2*padding
 	inner := r.stackLines(e.Elements("children"), contentW, dir, gap)
-	pad := strings.Repeat(" ", padding)
-	lines := []string{r.styled(tl+strings.Repeat(horiz, innerW+2)+tr, code)}
+	pad := strings.Repeat(" ", padding+1)
+	edge := r.styled(vert, code)
+	bar := strings.Repeat(horiz, innerW+2)
+	spaces := strings.Repeat(" ", contentW)
+	lines := make([]string, 0, len(inner)+2)
+	lines = append(lines, r.styled(tl+bar+tr, code))
 	for _, cl := range inner {
-		lines = append(lines, r.styled(vert, code)+" "+pad+fitVis(cl, contentW)+pad+" "+r.styled(vert, code))
+		extra := contentW - visLen(cl)
+		if extra < 0 {
+			cl = truncVis(cl, contentW)
+			extra = 0
+		}
+		lines = append(lines, edge+pad+cl+spaces[:extra]+pad+edge)
 	}
-	lines = append(lines, r.styled(bl+strings.Repeat(horiz, innerW+2)+br, code))
+	lines = append(lines, r.styled(bl+bar+br, code))
 	return lines
 }
 
@@ -821,10 +836,7 @@ func (r *Renderer) formLines(e *Element, width int) []string {
 }
 
 func (r *Renderer) fieldLine(display string, width int, placeholder bool, focused bool) string {
-	innerW := width - 4
-	if innerW < 8 {
-		innerW = 8
-	}
+	innerW := max(1, width-4)
 	left, right := "[ ", " ]"
 	if focused {
 		left, right = "> ", " <"
@@ -839,13 +851,8 @@ func (r *Renderer) fieldLine(display string, width int, placeholder bool, focuse
 func (r *Renderer) inputDisplay(e *Element) (string, bool) {
 	typ := e.String("type")
 	val := r.resolve(e.Get("value"))
-	if r.typed != nil && e.String("name") != "" {
-		if tv, ok := r.typed[e.String("name")]; ok {
-			val = tv
-		}
-	}
 	if s, ok := val.(string); ok && s != "" {
-		if typ == "password" {
+		if passwordInput(e) {
 			return strings.Repeat("•", len([]rune(s))), false
 		}
 		return s, false
@@ -903,12 +910,11 @@ func (r *Renderer) selectedIndex(items []any, selected string) int {
 func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 	items := anyList(e.Get("items"))
 	selected := r.anyText(e.Get("value"))
-	if r.typed != nil {
-		if tv, ok := r.typed[e.String("name")]; ok {
-			selected = r.anyText(tv)
-		}
-	}
 	display := selected
+	selectedIndex := r.selectedIndex(items, selected)
+	if selectedIndex >= 0 {
+		display = itemLabelAny(r, items[selectedIndex])
+	}
 	placeholder := display == ""
 	if placeholder {
 		display = e.String("placeholder")
@@ -922,12 +928,12 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 		placeholder = true
 	}
 	lines := []string{r.fieldLine(display+" v", width, placeholder, focused)}
-	selectedIndex := r.selectedIndex(items, selected)
-	for i, it := range items {
-		if i >= 5 {
-			lines = append(lines, r.styled(truncVis("  ...", width), "2"))
-			break
-		}
+	start := max(0, selectedIndex-4)
+	if start > 0 {
+		lines = append(lines, r.styled("  ...", "2"))
+	}
+	for i := start; i < min(len(items), start+5); i++ {
+		it := items[i]
 		label := itemLabelAny(r, it)
 		marker := "-"
 		code := "2"
@@ -936,6 +942,9 @@ func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 			code = "1"
 		}
 		lines = append(lines, r.styled(truncVis("  "+marker+" "+label, width), code))
+	}
+	if len(items) > start+5 {
+		lines = append(lines, r.styled("  ...", "2"))
 	}
 	return lines
 }
@@ -982,27 +991,7 @@ func (r *Renderer) buttonsLines(e *Element, width int) []string {
 			parts = append(parts, bl[0])
 		}
 	}
-	return []string{truncVis(strings.Join(parts, " "), width)}
-}
-
-func (r *Renderer) tabsLines(e *Element, width int) []string {
-	items := e.Elements("items")
-	if len(items) == 0 {
-		return []string{r.styled("(no tabs)", "2")}
-	}
-	segs := make([]string, 0, len(items))
-	for i, it := range items {
-		seg := " " + it.String("trigger") + " "
-		if i == 0 {
-			segs = append(segs, r.styled(seg, "1;4"))
-		} else {
-			segs = append(segs, r.styled(seg, "2"))
-		}
-	}
-	header := truncVis(strings.Join(segs, "|"), width)
-	lines := []string{header, r.styled(strings.Repeat("─", width), "90")}
-	lines = append(lines, r.renderAny(items[0].Get("content"), width)...)
-	return lines
+	return wrapControls(parts, width)
 }
 
 func (r *Renderer) metricLines(e *Element, width int) []string {
@@ -1104,13 +1093,6 @@ func anyElements(elems []*Element) []any {
 func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	label := e.String("label")
 	value := anyNum(r.resolve(e.Get("value")), 0)
-	if r.typed != nil {
-		if tv, ok := r.typed[e.ID]; ok && e.ID != "" {
-			value = anyNum(tv, value)
-		} else if tv, ok := r.typed[e.String("name")]; ok {
-			value = anyNum(tv, value)
-		}
-	}
 	min := numProp(e, "min", 0)
 	max := numProp(e, "max", 100)
 	if max <= min {
@@ -1151,27 +1133,8 @@ func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	return []string{truncVis(prefix+b.String()+suffix, width)}
 }
 
-func selectedSet(r *Renderer, e *Element) map[string]bool {
-	out := map[string]bool{}
-	v := r.resolve(e.Get("value"))
-	for _, item := range anyList(v) {
-		out[r.anyText(item)] = true
-	}
-	return out
-}
-
-func itemChecked(r *Renderer, it any, selected map[string]bool) bool {
-	if el, ok := it.(*Element); ok {
-		if cv, present := el.Props.Get("checked"); present && cv != nil {
-			return truthy(r.resolve(cv))
-		}
-	}
-	return selected[itemValueAny(r, it)]
-}
-
-func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string, focused bool) string {
+func (r *Renderer) groupItemLine(it any, checked bool, kind string, focused bool, width int) string {
 	label := itemLabelAny(r, it)
-	checked := itemChecked(r, it, selected)
 	var line string
 	switch kind {
 	case "radio":
@@ -1181,6 +1144,19 @@ func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string, 
 			line = "( ) " + label
 		}
 	case "switch":
+		// Move the state ahead of the label when the longer " (off)"
+		// suffix would be clipped. Keep the label aligned on toggle.
+		if visLen(label)+10 > width {
+			cursor := " "
+			if focused {
+				cursor = ">"
+			}
+			state := "OFF "
+			if checked {
+				state = r.styled("ON  ", "38;5;84")
+			}
+			return cursor + state + label
+		}
 		if checked {
 			line = r.styled("O", "38;5;84") + " " + label + r.styled(" (on)", "2")
 		} else {
@@ -1197,19 +1173,6 @@ func (r *Renderer) groupItemLine(it any, selected map[string]bool, kind string, 
 		return "> " + line
 	}
 	return "  " + line
-}
-
-func (r *Renderer) groupLines(e *Element, width int, kind string, focused bool) []string {
-	items := anyList(e.Get("items"))
-	sel := selectedSet(r, e)
-	var lines []string
-	for _, it := range items {
-		lines = append(lines, truncVis(r.groupItemLine(it, sel, kind, focused), width))
-	}
-	if len(lines) == 0 {
-		lines = append(lines, r.styled("(no options)", "2"))
-	}
-	return lines
 }
 
 func (r *Renderer) imageLines(e *Element, width int) []string {
@@ -1494,8 +1457,14 @@ func wrapText(text string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
+	// Short labels and table cells often need neither whitespace
+	// normalization nor line breaking.
+	if len(text) <= width && !strings.ContainsAny(text, "\t\n") &&
+		!strings.HasPrefix(text, " ") && !strings.HasSuffix(text, " ") && !strings.Contains(text, "  ") {
+		return []string{text}
+	}
 	var out []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		words := ansiWords(para)
 		if len(words) == 0 {
 			out = append(out, "")
@@ -1505,7 +1474,7 @@ func wrapText(text string, width int) []string {
 		lineVis := 0
 		for _, w := range words {
 			wv := visLen(w)
-			for wv > width {
+			for wv > width && w != "" {
 				if line != "" {
 					out = append(out, line)
 					line = ""
@@ -1513,7 +1482,7 @@ func wrapText(text string, width int) []string {
 				}
 				head, tail := splitVis(w, width)
 				out = append(out, head)
-				w, wv = tail, visLen(tail)
+				w, wv = tail, wv-width
 			}
 			if line == "" {
 				line, lineVis = w, wv
@@ -1539,41 +1508,23 @@ func wrapText(text string, width int) []string {
 // zero-width sequences glue to the adjacent word.
 func ansiWords(s string) []string {
 	var words []string
-	cur := ""
-	flush := func() {
-		if cur != "" {
-			words = append(words, cur)
-			cur = ""
-		}
-	}
+	start := 0
 	for i := 0; i < len(s); {
 		if n := ansiSeqLen(s, i); n > 0 {
-			cur += s[i : i+n]
 			i += n
 			continue
 		}
-		c := s[i]
-		if c == ' ' || c == '\t' {
-			flush()
-			i++
-			continue
+		if s[i] == ' ' || s[i] == '\t' {
+			if start < i {
+				words = append(words, s[start:i])
+			}
+			start = i + 1
 		}
-		size := 1
-		switch {
-		case c >= 0xf0:
-			size = 4
-		case c >= 0xe0:
-			size = 3
-		case c >= 0xc0:
-			size = 2
-		}
-		if i+size > len(s) {
-			size = len(s) - i
-		}
-		cur += s[i : i+size]
-		i += size
+		i++
 	}
-	flush()
+	if start < len(s) {
+		words = append(words, s[start:])
+	}
 	return words
 }
 
@@ -1645,8 +1596,8 @@ type FocusInfo struct {
 
 func isFocusableType(t string) bool {
 	switch t {
-	case "Input", "TextArea", "Select", "Button", "IconButton", "Slider",
-		"CheckBoxGroup", "RadioGroup", "SwitchGroup",
+	case "Input", "TextArea", "Select", "Button", "IconButton", "Slider", "Tabs",
+		"CheckBoxGroup", "RadioGroup", "SwitchGroup", "Chips", "OptionCards",
 		"CheckBoxItem", "RadioItem", "SwitchItem":
 		return true
 	}
@@ -1682,8 +1633,18 @@ func focusLabel(e *Element) string {
 // Focusables walks the tree in render order and lists focusable widgets
 // (inputs, selects, buttons, sliders, option groups/items).
 func Focusables(root *Element) []FocusInfo {
+	return (&Renderer{}).focusables(root)
+}
+
+// Focusables returns the focus order for the active tabs and visible
+// modals in this result, resolving bindings against the current state.
+func (result *Result) Focusables() []FocusInfo {
+	return (&Renderer{state: result.StateMap()}).focusables(result.Root)
+}
+
+func (r *Renderer) focusables(root *Element) []FocusInfo {
 	var out []FocusInfo
-	walkFocusables(root, func(e *Element) {
+	r.walkFocusables(root, func(e *Element) {
 		out = append(out, FocusInfo{Type: e.Type, ID: e.ID, Label: focusLabel(e)})
 	})
 	return out
@@ -1694,7 +1655,7 @@ func CountFocusables(root *Element) int {
 	return len(Focusables(root))
 }
 
-func walkFocusables(e *Element, visit func(*Element)) {
+func (r *Renderer) walkFocusables(e *Element, visit func(*Element)) {
 	if e == nil {
 		return
 	}
@@ -1707,31 +1668,32 @@ func walkFocusables(e *Element, visit func(*Element)) {
 	switch e.Type {
 	case "Form":
 		for _, f := range e.Elements("fields") {
-			walkFocusables(f, visit)
+			r.walkFocusables(f, visit)
 		}
 		for _, b := range e.Elements("buttons") {
-			walkFocusables(b, visit)
+			r.walkFocusables(b, visit)
 		}
 	case "Tabs":
 		items := e.Elements("items")
 		if len(items) > 0 {
-			walkAnyFocus(items[0].Get("content"), visit)
+			active := activeTab(items, r.anyText(e.Get("value")))
+			r.walkAnyFocus(items[active].Get("content"), visit)
 		}
 	case "Accordion":
 		items := e.Elements("items")
 		if len(items) > 0 {
-			walkAnyFocus(items[0].Get("content"), visit)
+			r.walkAnyFocus(items[0].Get("content"), visit)
 		}
 	case "Carousel":
 		children := anyList(e.Get("children"))
 		if len(children) > 0 {
-			walkAnyFocus(children[0], visit)
+			r.walkAnyFocus(children[0], visit)
 		}
 	case "Modal":
-		if truthy(e.Get("open")) && e.Props != nil {
+		if truthy(r.resolve(e.Get("open"))) && e.Props != nil {
 			for _, k := range e.Props.Keys() {
 				for _, c := range e.Elements(k) {
-					walkFocusables(c, visit)
+					r.walkFocusables(c, visit)
 				}
 			}
 		}
@@ -1741,20 +1703,20 @@ func walkFocusables(e *Element, visit func(*Element)) {
 		if e.Props != nil {
 			for _, k := range e.Props.Keys() {
 				for _, c := range e.Elements(k) {
-					walkFocusables(c, visit)
+					r.walkFocusables(c, visit)
 				}
 			}
 		}
 	}
 }
 
-func walkAnyFocus(v any, visit func(*Element)) {
+func (r *Renderer) walkAnyFocus(v any, visit func(*Element)) {
 	switch t := v.(type) {
 	case *Element:
-		walkFocusables(t, visit)
+		r.walkFocusables(t, visit)
 	case []any:
 		for _, item := range t {
-			walkAnyFocus(item, visit)
+			r.walkAnyFocus(item, visit)
 		}
 	}
 }

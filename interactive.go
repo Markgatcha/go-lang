@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +62,7 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 	var pend []byte
 	cn := &interactiveCore{
 		s: s, out: out, width: width, color: color,
-		height: terminalHeight(),
+		height: terminalHeight(), cursor: -1, lastFocus: -1,
 	}
 	spans := cn.render(&focus)
 	var tickC <-chan time.Time
@@ -114,10 +113,13 @@ func (s *Session) RunInteractive(out io.Writer, in io.Reader, width int, color b
 }
 
 type interactiveCore struct {
-	s     *Session
-	out   io.Writer
-	width int
-	color bool
+	controls   []*Element
+	cursor     int
+	lastCursor int
+	s          *Session
+	out        io.Writer
+	width      int
+	color      bool
 	// height is the terminal height in rows (including the footer
 	// line); 0 derives it from terminalHeight() lazily.
 	height int
@@ -185,17 +187,11 @@ func (cn *interactiveCore) scrollBy(delta int) {
 }
 
 func (cn *interactiveCore) currentElem(focus int) *Element {
-	fs := cn.focusables()
+	fs := cn.controls
 	if focus < 0 || focus >= len(fs) {
 		return nil
 	}
 	return fs[focus]
-}
-
-func (cn *interactiveCore) focusables() []*Element {
-	var out []*Element
-	walkFocusables(cn.s.Result().Root, func(e *Element) { out = append(out, e) })
-	return out
 }
 
 func (cn *interactiveCore) render(focus *int) []hitSpan {
@@ -205,27 +201,45 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 		}
 		cn.height = h
 	}
-	focusables := cn.focusables()
-	if len(focusables) == 0 {
+	// Record controls while rendering so hidden tabs and closed modals
+	// never take keyboard focus or shift mouse indices.
+	r := NewRenderer(cn.width, cn.color, WithFocusIndex(*focus))
+	r.cursor = cn.cursor
+	r.controls = []*Element{}
+	lines, spans := r.hitMap(cn.s.Result())
+	// A panel change can move the button that triggered it. Follow its
+	// statement ID instead of handing the next Enter to a different action.
+	previous := cn.currentElem(*focus)
+	if previous != nil && previous.ID != "" && (*focus >= len(r.controls) || r.controls[*focus].ID != previous.ID) {
 		*focus = 0
-	} else {
-		if *focus >= len(focusables) {
-			*focus = len(focusables) - 1
+		for i, control := range r.controls {
+			if control.ID == previous.ID {
+				*focus = i
+				break
+			}
 		}
-		if *focus < 0 {
-			*focus = 0
-		}
+	} else if *focus >= len(r.controls) {
+		*focus = 0
 	}
-	lines, spans := computeHitMapTyped(cn.s.Result(), cn.width, cn.color, *focus, cn.typedValues())
+	if *focus != r.FocusIndex {
+		cn.cursor, r.cursor, r.FocusIndex = -1, -1, *focus
+		lines, spans = r.hitMap(cn.s.Result())
+	}
+	cn.controls = r.controls
+	cn.cursor = r.cursor
 	total := len(lines)
 	cn.contentLines = total
 	maxVis := cn.maxVisibleLines()
-	if *focus != cn.lastFocus {
+	if *focus != cn.lastFocus || cn.cursor != cn.lastCursor {
 		// Viewport follows focus changes only, so manual
 		// scrolling (PgUp/PgDn/wheel) is never fought.
 		cn.lastFocus = *focus
+		cn.lastCursor = cn.cursor
 		for _, sp := range spans {
 			if sp.idx == *focus {
+				if (isGroupType(sp.elem.Type) || sp.elem.Type == "Tabs") && cn.cursor >= 0 && sp.item != cn.cursor {
+					continue
+				}
 				if sp.row0 < cn.scrollOffset {
 					cn.scrollOffset = sp.row0
 				} else if sp.row0 >= cn.scrollOffset+maxVis {
@@ -246,26 +260,7 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	}
 	visible := lines[start:end]
 	spans = windowSpans(spans, start, maxVis)
-	footer := " interactive UI · Tab focus · q quit "
-	if len(focusables) > 0 {
-		el := focusables[*focus]
-		hint := "Tab focus · q quit"
-		switch el.Type {
-		case "Input", "TextArea":
-			hint = "type to edit · Tab focus · Esc/Ctrl-C quit"
-		case "Button", "IconButton":
-			hint = "Enter/click to run · Tab focus · q quit"
-		case "Select":
-			hint = "Up/Down choose · Tab focus · q quit"
-		case "Slider":
-			hint = "Left/Right adjust · Tab focus · q quit"
-		}
-		footer = fmt.Sprintf(" [%s: %s] %s ", el.Type, focusLabel(el), hint)
-	}
-	if cn.scrollOffset > 0 {
-		// Put the indicator first so width truncation cannot cut it.
-		footer = fmt.Sprintf(" scroll %d/%d ·%s", cn.scrollOffset, total, footer)
-	}
+	footer := cn.footer(cn.currentElem(*focus), total)
 	var b strings.Builder
 	b.WriteString("\x1b[H")
 	for i, l := range visible {
@@ -280,6 +275,48 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	b.WriteString("\x1b[2K" + truncVis(footer, cn.width) + "\x1b[J")
 	_, _ = io.WriteString(cn.out, b.String())
 	return spans
+}
+
+// Reserve space for navigation and quit before adding the focus label.
+func (cn *interactiveCore) footer(el *Element, total int) string {
+	position, shortPosition := "", ""
+	if cn.scrollOffset > 0 {
+		shortPosition = fmt.Sprintf("%d/%d ", cn.scrollOffset, total)
+		position = "scroll " + shortPosition + "· "
+	}
+	label, action, compact, quit := "interactive UI · ", "", "", "q quit"
+	if el != nil {
+		label = fmt.Sprintf("[%s: %s] ", el.Type, focusLabel(el))
+		switch el.Type {
+		case "Input", "TextArea":
+			action, quit = "type to edit · ", "Esc quit"
+		case "Button", "IconButton":
+			action, compact = "Enter/click to run · ", "Enter · "
+		case "Select":
+			action, compact = "Up/Down choose · ", "↑↓ · "
+		case "Slider":
+			action, compact = "Left/Right adjust · ", "←→ · "
+		case "Tabs":
+			action, compact = "Left/Right panel · ", "←→ · "
+		case "RadioGroup", "CheckBoxGroup", "SwitchGroup", "Chips", "OptionCards":
+			action, compact = "Arrows move · Space select · ", "↕ Space · "
+		}
+	}
+	keys := "Tab focus · " + quit
+	for _, hint := range []string{
+		" " + position + label + action + keys,
+		" " + position + action + keys,
+		shortPosition + compact + keys,
+		compact + "Tab · " + quit,
+		keys,
+	} {
+		// Leave the last cell free. At the right margin the erase
+		// sequence after the footer can clear the last glyph.
+		if visLen(hint) < cn.width {
+			return hint
+		}
+	}
+	return quit
 }
 
 // windowSpans shifts hit spans from content rows to visible
@@ -312,78 +349,29 @@ func windowSpans(spans []hitSpan, offset, maxVis int) []hitSpan {
 	return out
 }
 
-func elemKey(el *Element) string {
-	if el.ID != "" {
-		return el.ID
-	}
-	return el.String("name")
-}
-
-// typedValues converts Session typed field values to the flat
-// map the Renderer consults (by input name, plus statement id aliases).
-func (cn *interactiveCore) typedValues() map[string]any {
-	if len(cn.s.typed) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(cn.s.typed)*2)
-	for k, f := range cn.s.typed {
-		out[k] = f.value
-	}
-	for _, el := range cn.focusables() {
-		if el.ID != "" && el.String("name") != "" {
-			if v, ok := out[el.String("name")]; ok {
-				out[el.ID] = v
-			}
-		}
-	}
-	return out
-}
-
 // Read from the live session on each edit. A button may have reset
 // the field, or replaced the list of choices since the last keystroke.
 func (cn *interactiveCore) fieldValue(el *Element) any {
-	if b, ok := el.Get("value").(*Binding); ok && b != nil {
+	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		return cn.s.State()[b.Name]
 	}
-	name := el.String("name")
-	if name == "" {
-		name = el.ID
+	if passwordInput(el) {
+		if edit := cn.s.typed[cn.s.keyOf(el)]; edit.password && edit.binding == "" {
+			return edit.value
+		}
 	}
-	if field, ok := cn.s.typed[name]; ok {
-		return field.value
-	}
-	return el.Get("value")
+	return fieldProp(el)
 }
 
 func (cn *interactiveCore) applyEdit(el *Element, value any) {
-	if key := elemKey(el); key != "" {
-		cn.s.Type(key, value)
-	} else if b, ok := el.Get("value").(*Binding); ok && b != nil {
-		// An inline Slider has neither a statement ID nor a name prop.
-		cn.s.setState(b.Name, value)
-		cn.s.notifyNewEvents()
-	}
+	cn.s.editField(el, value)
 }
 
-func (cn *interactiveCore) activate(el *Element) *Result {
-	if el.ID != "" {
-		cn.s.Click(el.ID)
-		return cn.s.Result()
-	}
-	ev := cn.s.seededEvaluator()
-	found := ""
-	ev.prog.each(func(st *statement) {
-		if found != "" {
-			return
-		}
-		if e2, ok := ev.ref(st.name).(*Element); ok && e2 != nil && shallowKey(e2) == shallowKey(el) {
-			found = st.name
-		}
-	})
-	if found != "" {
-		cn.s.Click(found)
-	}
-	return cn.s.Result()
+func (cn *interactiveCore) activate(el *Element) {
+	// Run the displayed plan directly. Inline buttons have no statement
+	// ID and unrelated buttons can have the same label.
+	plan, _ := el.Get("action").(*Plan)
+	cn.s.runPlan(plan, el)
 }
 
 func (cn *interactiveCore) cycleSelect(el *Element, dir int) {
@@ -425,62 +413,55 @@ func (cn *interactiveCore) adjustSlider(el *Element, dir int) {
 }
 
 func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
-	focusables := cn.focusables()
-	current := func() *Element {
-		if len(focusables) == 0 || *focus >= len(focusables) {
-			return nil
-		}
-		return focusables[*focus]
-	}
+	focusables := cn.controls
+	el := cn.currentElem(*focus)
 	move := func(d int) {
 		if len(focusables) == 0 {
 			return
 		}
 		*focus = ((*focus+d)%len(focusables) + len(focusables)) % len(focusables)
+		cn.cursor = -1
 	}
 	switch ev.kind {
 	case evTab:
 		move(1)
 	case evShiftTab:
 		move(-1)
-	case evDown:
-		if el := current(); el != nil && el.Type == "Select" {
-			cn.cycleSelect(el, 1)
-		} else {
-			move(1)
+	case evUp, evDown, evLeft, evRight:
+		if el == nil {
+			return
 		}
-	case evUp:
-		if el := current(); el != nil && el.Type == "Select" {
-			cn.cycleSelect(el, -1)
-		} else {
-			move(-1)
+		dir := 1
+		if ev.kind == evUp || ev.kind == evLeft {
+			dir = -1
 		}
-	case evLeft:
-		if el := current(); el != nil && el.Type == "Select" {
-			cn.cycleSelect(el, -1)
-		} else if el := current(); el != nil && el.Type == "Slider" {
-			cn.adjustSlider(el, -1)
-		}
-	case evRight:
-		if el := current(); el != nil && el.Type == "Select" {
-			cn.cycleSelect(el, 1)
-		} else if el := current(); el != nil && el.Type == "Slider" {
-			cn.adjustSlider(el, 1)
+		horizontal := ev.kind == evLeft || ev.kind == evRight
+		switch {
+		case el.Type == "Select":
+			cn.cycleSelect(el, dir)
+		case isGroupType(el.Type):
+			cn.moveChoice(el, dir)
+		case horizontal && el.Type == "Slider":
+			cn.adjustSlider(el, dir)
+		case horizontal && el.Type == "Tabs":
+			cn.switchTab(el, dir, 0)
+		case !horizontal:
+			move(dir)
 		}
 	case evPageUp:
 		cn.scrollBy(-cn.maxVisibleLines())
 	case evPageDown:
 		cn.scrollBy(cn.maxVisibleLines())
 	case evRune:
-		el := current()
 		if el == nil {
 			return
 		}
 		if el.Type == "Input" || el.Type == "TextArea" {
 			cn.applyEdit(el, anyTextOf(cn.fieldValue(el))+string(ev.ch))
+		} else if ev.ch == ' ' && isGroupType(el.Type) {
+			cn.choose(el, cn.cursor)
 		}
 	case evBackspace:
-		el := current()
 		if el == nil || (el.Type != "Input" && el.Type != "TextArea") {
 			return
 		}
@@ -489,7 +470,15 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 			cn.applyEdit(el, string(buf[:len(buf)-1]))
 		}
 	case evEnter:
-		if el := current(); el != nil && (el.Type == "Button" || el.Type == "IconButton" || strings.HasSuffix(el.Type, "Item")) {
+		if el == nil {
+			return
+		}
+		switch {
+		case isGroupType(el.Type):
+			cn.choose(el, cn.cursor)
+		case el.Type == "Tabs":
+			cn.switchTab(el, 1, 0)
+		case el.Type == "Button" || el.Type == "IconButton" || strings.HasSuffix(el.Type, "Item"):
 			cn.activate(el)
 		}
 	case evMouse:
@@ -506,7 +495,13 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 		for _, sp := range spans {
 			if row >= sp.row0 && row < sp.row1 && col >= sp.col0 && col < sp.col1 {
 				*focus = sp.idx
-				if sp.elem.Type == "Button" || sp.elem.Type == "IconButton" {
+				cn.cursor = -1
+				switch {
+				case isGroupType(sp.elem.Type):
+					cn.choose(sp.elem, sp.item)
+				case sp.elem.Type == "Tabs":
+					cn.switchTab(sp.elem, 0, sp.item)
+				case sp.elem.Type == "Button" || sp.elem.Type == "IconButton":
 					cn.activate(sp.elem)
 				}
 				return
@@ -516,6 +511,7 @@ func (cn *interactiveCore) apply(ev inputEvent, focus *int, spans []hitSpan) {
 			if row >= sp.row0 && row < sp.row1 {
 				// Column miss: focus only, never guess-activate.
 				*focus = sp.idx
+				cn.cursor = -1
 				return
 			}
 		}
@@ -680,51 +676,64 @@ func parseInputEvent(b []byte) (inputEvent, int) {
 type hitSpan struct {
 	elem       *Element
 	idx        int
+	item       int
 	row0, row1 int
 	col0, col1 int
 }
 
-var spanMarkerRe = regexp.MustCompile("\x1b\\[\\?(\\d+)z")
+const markerPrefix = "\x1b[?"
 
 // computeHitMap renders result with span markers and maps screen
 // rows/columns to focusable elements. Returned lines have markers
 // stripped.
 func computeHitMap(result *Result, width int, color bool, focus int) ([]string, []hitSpan) {
-	return computeHitMapTyped(result, width, color, focus, nil)
+	return NewRenderer(width, color, WithFocusIndex(focus)).hitMap(result)
 }
 
-// computeHitMapTyped is computeHitMap with host-typed field values
-// (from Session.typed) fed to the renderer so unbound inputs and
-// selects show what the user typed, not just their literals.
-func computeHitMapTyped(result *Result, width int, color bool, focus int, typed map[string]any) ([]string, []hitSpan) {
-	r := NewRenderer(width, color, WithFocusIndex(focus))
+func (r *Renderer) hitMap(result *Result) ([]string, []hitSpan) {
 	r.targets = []hitSpan{}
-	r.typed = typed
 	lines := r.renderLines(result)
 	spans := make([]hitSpan, 0, len(r.targets))
 	for row, line := range lines {
-		matches := spanMarkerRe.FindAllStringSubmatchIndex(line, -1)
-		if len(matches) == 0 {
-			continue
-		}
 		var clean strings.Builder
 		start, col := 0, 0
-		for _, m := range matches {
-			prefix := line[start:m[0]]
+		for pos := 0; pos < len(line); {
+			offset := strings.Index(line[pos:], markerPrefix)
+			if offset < 0 {
+				break
+			}
+			pos += offset
+			digits := pos + len(markerPrefix)
+			end := digits
+			for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+				end++
+			}
+			if end == digits || end == len(line) || line[end] != 'z' {
+				pos = end
+				continue
+			}
+			prefix := line[start:pos]
 			clean.WriteString(prefix)
 			col += visLen(prefix)
-			start = m[1]
-			idx, err := strconv.Atoi(line[m[2]:m[3]])
+			pos = end + 1
+			start = pos
+			idx, err := strconv.Atoi(line[digits:end])
 			if err != nil || idx >= len(r.targets) {
 				continue
 			}
 			target := r.targets[idx]
 			target.row0, target.row1 = row, min(row+target.row1, len(lines))
-			target.col0, target.col1 = col, min(col+target.col1, width)
+			target.col0, target.col1 = col, min(col+target.col1, r.Width)
 			spans = append(spans, target)
 		}
-		clean.WriteString(line[start:])
-		lines[row] = clean.String()
+		if start > 0 {
+			if clean.Len() == 0 {
+				lines[row] = line[start:]
+			} else {
+				clean.WriteString(line[start:])
+				lines[row] = clean.String()
+			}
+		}
 	}
 	return lines, spans
 }
@@ -734,7 +743,7 @@ func computeHitMapTyped(result *Result, width int, color bool, focus int, typed 
 // interactive playback ticker).
 func (cn *interactiveCore) hasAnimatedGIF() bool {
 	found := false
-	walkTree(cn.s.Result().Root, "", func(e *Element, _ string) {
+	walkTree(cn.s.Result().Root, nil, func(e *Element, _ fieldKey, _ bool) {
 		if found {
 			return
 		}

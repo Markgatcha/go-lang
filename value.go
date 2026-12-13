@@ -1,6 +1,9 @@
 package golang
 
-import "iter"
+import (
+	"iter"
+	"slices"
+)
 
 // Runtime values are plain Go values: nil, bool, float64, string, []any,
 // *Object, and the three special values below (*Element, Binding, *Plan).
@@ -9,49 +12,78 @@ import "iter"
 // they were written in, which serialization preserves.
 type Object struct {
 	keys []string
-	vals map[string]any
+	vals []any
+	// Most component prop lists fit in a few slots. Index only larger
+	// objects, keeping lookup bounded even for wide data rows.
+	index map[string]int
 }
 
+const smallObjectSize = 8
+
 func newObjectCap(n int) *Object {
-	return &Object{vals: make(map[string]any, n)}
+	o := &Object{keys: make([]string, 0, n), vals: make([]any, 0, n)}
+	if n > smallObjectSize {
+		o.index = make(map[string]int, n)
+	}
+	return o
 }
 
 // NewObject returns an empty ordered object.
-func NewObject() *Object { return &Object{vals: map[string]any{}} }
+func NewObject() *Object { return &Object{} }
+
+func (o *Object) position(key string) int {
+	if o == nil {
+		return -1
+	}
+	if o.index == nil {
+		return slices.Index(o.keys, key)
+	}
+	if i, ok := o.index[key]; ok {
+		return i
+	}
+	return -1
+}
 
 // Get returns the value stored under key.
 func (o *Object) Get(key string) (any, bool) {
-	if o == nil || o.vals == nil {
+	i := o.position(key)
+	if i < 0 {
 		return nil, false
 	}
-	v, ok := o.vals[key]
-	return v, ok
+	return o.vals[i], true
 }
 
 // Set stores value under key, appending the key when it is new.
 func (o *Object) Set(key string, value any) {
-	if o.vals == nil {
-		o.vals = map[string]any{}
+	if i := o.position(key); i >= 0 {
+		o.vals[i] = value
+		return
 	}
-	if _, ok := o.vals[key]; !ok {
-		o.keys = append(o.keys, key)
+	if o.index == nil && len(o.keys) == smallObjectSize {
+		o.index = make(map[string]int, smallObjectSize+1)
+		for i, k := range o.keys {
+			o.index[k] = i
+		}
 	}
-	o.vals[key] = value
+	if o.index != nil {
+		o.index[key] = len(o.keys)
+	}
+	o.keys = append(o.keys, key)
+	o.vals = append(o.vals, value)
 }
 
 // Delete removes a key, keeping the order of the others.
 func (o *Object) Delete(key string) {
-	if o == nil || o.vals == nil {
+	i := o.position(key)
+	if i < 0 {
 		return
 	}
-	if _, ok := o.vals[key]; !ok {
-		return
-	}
-	delete(o.vals, key)
-	for i, k := range o.keys {
-		if k == key {
-			o.keys = append(o.keys[:i], o.keys[i+1:]...)
-			return
+	o.keys = slices.Delete(o.keys, i, i+1)
+	o.vals = slices.Delete(o.vals, i, i+1)
+	if o.index != nil {
+		delete(o.index, key)
+		for j := i; j < len(o.keys); j++ {
+			o.index[o.keys[j]] = j
 		}
 	}
 }
@@ -78,8 +110,8 @@ func (o *Object) All() iter.Seq2[string, any] {
 		if o == nil {
 			return
 		}
-		for _, k := range o.keys {
-			if !yield(k, o.vals[k]) {
+		for i := 0; i < len(o.keys); i++ {
+			if !yield(o.keys[i], o.vals[i]) {
 				return
 			}
 		}
@@ -114,7 +146,8 @@ func (e *Element) prop(name string) any {
 	if e == nil || e.Props == nil {
 		return nil
 	}
-	return e.Props.vals[name]
+	v, _ := e.Props.Get(name)
+	return v
 }
 
 // Get returns a prop value, or nil when it is null or absent.
@@ -141,6 +174,9 @@ func elementsOf(v any) []*Element {
 		var out []*Element
 		for _, item := range t {
 			if el, ok := item.(*Element); ok {
+				if out == nil {
+					out = make([]*Element, 0, len(t))
+				}
 				out = append(out, el)
 			}
 		}

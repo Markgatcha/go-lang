@@ -3,6 +3,7 @@ package golang
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -65,11 +66,17 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	return json.Marshal(e.toMap())
 }
 
+type fieldKey struct {
+	form, name string
+	path       string
+	occurrence int
+}
+
 type typedField struct {
 	value    any
 	binding  string
-	form     string
 	compType string
+	password bool
 }
 
 // Session drives one parsed program through user interactions.
@@ -83,7 +90,7 @@ type Session struct {
 	events    []Event
 	overrides map[string]any
 	defaults  map[string]any
-	typed     map[string]typedField
+	typed     map[fieldKey]typedField
 	result    *Result
 
 	mutationResults map[string]any
@@ -104,7 +111,7 @@ func NewSession(lib *Library, source string, tools map[string]ToolFunc) *Session
 		tools:           tools,
 		queued:          map[string][]any{},
 		overrides:       map[string]any{},
-		typed:           map[string]typedField{},
+		typed:           map[fieldKey]typedField{},
 		mutationResults: map[string]any{},
 	}
 	s.stubTools = make(map[string]ToolFunc, len(tools))
@@ -167,31 +174,81 @@ func (s *Session) MutationResult(stmt string) (any, bool) {
 // input updates its $variable and re-evaluates (rerunning queries
 // whose arguments changed); an unbound input records a form field.
 func (s *Session) Type(inputName string, value any) *Result {
-	// Interactions address inputs by statement name (the fixture
-	// convention); resolve that to the input's name prop, falling
-	// back to a direct name-prop match.
-	target := inputName
-	if el := s.elementFor(inputName); el != nil && el.String("name") != "" {
-		target = el.String("name")
-	}
-	el, form := s.findInput(target)
+	// Prefer a statement ID to a name shared by several forms.
+	el := s.findInput(inputName)
 	if el == nil {
 		el = s.elementFor(inputName)
 		if el == nil {
 			return s.result
 		}
-		form = s.formOf(el)
 	}
-	field := typedField{value: value, form: form, compType: strings.ToLower(el.Type)}
-	if b, ok := el.Get("value").(*Binding); ok && b != nil {
+	return s.editField(el, value)
+}
+
+func (s *Session) editField(el *Element, value any) *Result {
+	key := s.keyOf(el)
+	field := typedField{value: value, compType: strings.ToLower(el.Type), password: passwordInput(el)}
+	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		field.binding = b.Name
+		if key.name != "" {
+			s.typed[key] = field
+		}
 		s.setState(b.Name, value)
 	} else {
-		s.result = s.parser.Feed("")
+		s.typed[key] = field
+		s.updateResult(s.parser.Feed(""))
 	}
-	s.typed[target] = field
 	s.notifyNewEvents()
 	return s.result
+}
+
+// Reapply local edits to the freshly evaluated tree so hosts see the
+// same values as the interactive renderer. Bindings belong to the parser.
+func (s *Session) updateResult(result *Result) {
+	s.result = result
+	for _, field := range s.typed {
+		if field.binding != "" {
+			continue
+		}
+		walkFields(result.Root, nil, s.restoreEdit)
+		return
+	}
+}
+
+func (s *Session) restoreEdit(el *Element, key fieldKey, _ bool) {
+	edit, ok := s.typed[key]
+	if !ok || !isInputField(el.Type) {
+		return
+	}
+	// A conditional can reuse the same form and name for a different
+	// field. Never transfer an edit into or out of a password input.
+	if !edit.matches(el) {
+		delete(s.typed, key)
+		return
+	}
+	if edit.binding != "" {
+		return
+	}
+	value := edit.value
+	if passwordInput(el) {
+		// Keep the unmasked edit private to the form, outside snapshots.
+		value = strings.Repeat("•", len([]rune(anyTextOf(value))))
+	}
+	// Statement aliases may share their original props.
+	el.Props = el.Props.clone()
+	el.Props.Set(fieldPropName(el), value)
+}
+
+func (field typedField) matches(el *Element) bool {
+	binding := ""
+	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
+		binding = b.Name
+	}
+	return field.binding == binding && strings.EqualFold(el.Type, field.compType) && field.password == passwordInput(el)
+}
+
+func passwordInput(el *Element) bool {
+	return el.Type == "Input" && strings.EqualFold(strings.TrimSpace(el.String("type")), "password")
 }
 
 // Keep edited fields in sync with actions and other controls sharing
@@ -204,7 +261,7 @@ func (s *Session) setState(name string, value any) {
 			s.typed[key] = field
 		}
 	}
-	s.result = s.parser.SetState(name, value)
+	s.updateResult(s.parser.SetState(name, value))
 }
 
 // Click runs the action plan of the statement named stmtName (a
@@ -212,14 +269,29 @@ func (s *Session) setState(name string, value any) {
 // events it produced. A @Run step whose tool is not registered stops
 // the plan, mirroring the reference runtime.
 func (s *Session) Click(stmtName string) []Event {
-	start := len(s.events)
 	plan, el := s.planFor(stmtName)
+	return s.runPlan(plan, el)
+}
+
+func (s *Session) runPlan(plan *Plan, el *Element) []Event {
+	start := len(s.events)
 	if plan == nil {
 		return nil
 	}
 	btnForm := ""
 	if el != nil {
-		btnForm = s.formOf(el)
+		btnForm = s.keyOf(el).form
+	}
+	// A submit action can close or replace its own form before it
+	// emits the event. Capture the fields the user submitted first.
+	var submitted map[string]typedField
+	if len(s.typed) > 0 {
+		for _, step := range plan.Steps {
+			if step.Name == "ToAssistant" {
+				submitted = s.formFields(btnForm)
+				break
+			}
+		}
 	}
 	setInPlan := map[string]bool{}
 	for _, step := range plan.Steps {
@@ -258,7 +330,7 @@ func (s *Session) Click(stmtName string) []Event {
 				p.Set("context", step.Args[1])
 				ev.Params = p
 			}
-			s.attachFormState(&ev, btnForm, setInPlan)
+			s.attachFormState(&ev, btnForm, submitted, setInPlan)
 			s.events = append(s.events, ev)
 		case "OpenUrl":
 			url := ""
@@ -279,38 +351,50 @@ func (s *Session) Click(stmtName string) []Event {
 			s.events = append(s.events, Event{Type: step.Name, Params: p})
 		}
 	}
-	s.result = s.parser.Feed("")
+	s.updateResult(s.parser.Feed(""))
 	s.notifyNewEvents()
 	return s.events[start:]
 }
 
-func (s *Session) attachFormState(ev *Event, btnForm string, setInPlan map[string]bool) {
-	if len(s.typed) > 0 {
-		if btnForm != "" {
-			inner := map[string]any{}
-			for name, f := range s.typed {
-				if f.form == btnForm {
-					inner[name] = map[string]any{"value": f.value, "componentType": f.compType}
-				}
-			}
-			if len(inner) > 0 {
-				ev.FormState = map[string]any{btnForm: inner}
-				form := btnForm
-				ev.FormName = &form
-				return
-			}
-		} else {
-			flat := map[string]any{}
-			for name, f := range s.typed {
-				if f.form == "" {
-					flat[name] = map[string]any{"value": f.value, "componentType": f.compType}
-				}
-			}
-			if len(flat) > 0 {
-				ev.FormState = flat
-				return
-			}
+func (s *Session) formFields(btnForm string) map[string]typedField {
+	// A visible field shadows any hidden namesake across the entire
+	// form, even if the visible field hasn't been edited yet.
+	fields := map[string]typedField{}
+	visible := map[string]bool{}
+	walkFields(s.result.Root, &Renderer{state: s.State()}, func(el *Element, key fieldKey, hidden bool) {
+		if key.form != btnForm || key.name == "" || !isInputField(el.Type) {
+			return
 		}
+		if hidden && visible[key.name] {
+			return
+		}
+		if !hidden && !visible[key.name] {
+			delete(fields, key.name)
+			visible[key.name] = true
+		}
+		if f, ok := s.typed[key]; ok && f.matches(el) {
+			fields[key.name] = f
+		}
+	})
+	return fields
+}
+
+func (s *Session) attachFormState(ev *Event, btnForm string, submitted map[string]typedField, setInPlan map[string]bool) {
+	if len(submitted) > 0 {
+		fields := make(map[string]any, len(submitted))
+		for name, field := range submitted {
+			// Earlier Set and Reset steps may have updated a binding.
+			if field.binding != "" {
+				field.value = s.overrides[field.binding]
+			}
+			fields[name] = map[string]any{"value": field.value, "componentType": field.compType}
+		}
+		ev.FormState = fields
+		if btnForm != "" {
+			ev.FormName = &btnForm
+			ev.FormState = map[string]any{btnForm: fields}
+		}
+		return
 	}
 	if len(setInPlan) > 0 {
 		fs := map[string]any{}
@@ -451,7 +535,6 @@ func (s *Session) seededEvaluator() *evaluator {
 		streaming: false,
 		visiting:  map[string]bool{},
 		memo:      map[string]any{},
-		reached:   map[string]bool{},
 		seenUnres: map[string]bool{},
 		seenErrs:  map[errorKey]bool{},
 		dynMemo:   map[string]bool{},
@@ -487,67 +570,140 @@ func (s *Session) seededEvaluator() *evaluator {
 	return e
 }
 
-func walkTree(e *Element, form string, visit func(*Element, string)) {
-	if e == nil {
-		return
-	}
-	if e.Type == "Form" {
-		if n := e.String("name"); n != "" {
-			form = n
+// A statement or tab panel anchors its own subtree. Named inputs keep
+// their identity when siblings move. Only anonymous controls and inline
+// tab sets need their structural position within that subtree.
+func walkTree(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
+	// Reuse the relative path buffer between siblings. Only inline
+	// elements need to retain a copy for their key.
+	var walk func(any, fieldKey, []byte, bool)
+	walk = func(value any, scope fieldKey, path []byte, hidden bool) {
+		switch v := value.(type) {
+		case *Element:
+			if v == nil {
+				return
+			}
+			if v.Type == "Form" && v.String("name") != "" {
+				scope.form = v.String("name")
+			}
+			if v.ID != "" {
+				scope.path = v.ID
+				path = path[len(path):]
+			}
+			// A TabItem statement can render a different panel when
+			// its value changes. Qualify both named and inline panels.
+			if v.Type == "TabItem" {
+				scope.path += ":" + strconv.Quote(v.String("value"))
+			}
+			key := scope
+			if v.Type == "Tabs" || v.String("name") == "" {
+				key.path += string(path)
+			}
+			visit(v, key, hidden)
+			if v.Type == "Tabs" {
+				items := v.Elements("items")
+				active := -1
+				if state != nil {
+					active = activeTab(items, state.anyText(v.Get("value")))
+				}
+				for i, item := range items {
+					walk(item, key, path[len(path):], hidden || i != active)
+				}
+				return
+			}
+			walk(v.Props, scope, path, hidden)
+		case []any:
+			for i, child := range v {
+				switch child.(type) {
+				case *Element, []any, *Object:
+					slot := strconv.AppendInt(append(path, '['), int64(i), 10)
+					walk(child, scope, append(slot, ']'), hidden)
+				}
+			}
+		case *Object:
+			for name, child := range v.All() {
+				switch child.(type) {
+				case *Element, []any, *Object:
+					slot := strconv.AppendQuote(append(path, '.'), name)
+					walk(child, scope, slot, hidden)
+				}
+			}
 		}
 	}
-	visit(e, form)
-	if e.Props == nil {
-		return
-	}
-	for _, k := range e.Props.Keys() {
-		for _, c := range e.Elements(k) {
-			walkTree(c, form, visit)
-		}
-	}
+	var buf [128]byte
+	walk(root, fieldKey{}, buf[:0], false)
 }
 
-func (s *Session) findInput(name string) (*Element, string) {
-	var found *Element
-	foundForm := ""
-	walkTree(s.result.Root, "", func(e *Element, form string) {
-		if found != nil {
+// DatePicker is editable through Session.Type even though it has no
+// terminal keyboard handler. Buttons can receive focus but never edits.
+func isInputField(typ string) bool {
+	switch typ {
+	case "Input", "TextArea", "DatePicker", "Select", "Slider", "Tabs":
+		return true
+	}
+	return isGroupType(typ)
+}
+
+func (s *Session) findInput(name string) *Element {
+	var byID, byName, fallback *Element
+	var firstForm string
+	walkTree(s.result.Root, &Renderer{state: s.State()}, func(e *Element, scope fieldKey, hidden bool) {
+		if !isInputField(e.Type) {
 			return
 		}
-		if (e.Type == "Input" || e.Type == "TextArea" || e.Type == "Select") && e.String("name") == name {
-			found = e
-			foundForm = form
+		if e.ID == name {
+			byID = e
+		}
+		if e.String("name") == name {
+			// Name lookup belongs to the first matching form. Only
+			// prefer visible panels within that same form.
+			if fallback == nil {
+				fallback = e
+				firstForm = scope.form
+			}
+			if !hidden && byName == nil && scope.form == firstForm {
+				byName = e
+			}
 		}
 	})
-	return found, foundForm
+	if byID != nil {
+		return byID
+	}
+	if byName != nil {
+		return byName
+	}
+	return fallback
 }
 
-func (s *Session) formOf(target *Element) string {
-	found := ""
-	key := shallowKey(target)
-	walkTree(s.result.Root, "", func(e *Element, form string) {
-		if e == target || shallowKey(e) == key {
-			found = form
+func walkFields(root *Element, state *Renderer, visit func(*Element, fieldKey, bool)) {
+	// Distinguish repeated inline fields within the same form and
+	// panel. Unrelated names and non-input controls do not count.
+	occurrences := make(map[fieldKey]int)
+	walkTree(root, state, func(e *Element, key fieldKey, hidden bool) {
+		if !isInputField(e.Type) && e.Type != "Button" && e.Type != "IconButton" {
+			return
+		}
+		// A tab selection belongs to the snapshot, not the submission.
+		if e.Type != "Tabs" {
+			key.name = fieldName(e)
+		}
+		if e.ID == "" && key.name != "" && isInputField(e.Type) {
+			n := occurrences[key]
+			occurrences[key] = n + 1
+			key.occurrence = n
+		}
+		visit(e, key, hidden)
+	})
+}
+
+func (s *Session) keyOf(target *Element) fieldKey {
+	found := fieldKey{name: fieldName(target)}
+	walkFields(s.result.Root, nil, func(e *Element, key fieldKey, _ bool) {
+		if e == target || (target.ID != "" && e.ID == target.ID) {
+			found = key
 		}
 	})
 	return found
-}
-
-// shallowKey identifies an element across evaluations (seeded
-// evaluators produce distinct instances): type plus its label,
-// name or title prop.
-func shallowKey(e *Element) string {
-	if e == nil {
-		return ""
-	}
-	id := e.String("label")
-	if id == "" {
-		id = e.String("name")
-	}
-	if id == "" {
-		id = e.String("title")
-	}
-	return e.Type + "\x00" + id
 }
 
 // elementFor evaluates a statement by name and returns its element,

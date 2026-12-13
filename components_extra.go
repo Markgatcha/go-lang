@@ -92,32 +92,6 @@ func (r *Renderer) tagBlockLines(e *Element, width int) []string {
 	return lines
 }
 
-func chipText(r *Renderer, it any, selected bool) string {
-	label := itemLabelAny(r, it)
-	mark := "[ ]"
-	if selected {
-		mark = "[x]"
-	}
-	return mark + " " + label
-}
-
-func (r *Renderer) chipsLines(e *Element, width int, focused bool) []string {
-	items := anyList(e.Get("items"))
-	selected := selectedSet(r, e)
-	var lines []string
-	for _, it := range items {
-		prefix := "  "
-		if focused {
-			prefix = "> "
-		}
-		lines = append(lines, truncVis(prefix+chipText(r, it, selected[itemValueAny(r, it)]), width))
-	}
-	if len(lines) == 0 {
-		lines = append(lines, r.styled("(no options)", "2"))
-	}
-	return lines
-}
-
 func (r *Renderer) chipLine(e *Element, selected, focused bool) string {
 	label := e.String("label")
 	if label == "" {
@@ -441,26 +415,6 @@ func (r *Renderer) optionCardLine(e *Element, selected bool) string {
 		return r.styled(line, "2")
 	}
 	return line
-}
-
-func (r *Renderer) optionCardsLines(e *Element, width int, focused bool) []string {
-	selected := r.anyText(e.Get("defaultValue"))
-	var lines []string
-	for _, it := range anyList(e.Get("items")) {
-		el, ok := it.(*Element)
-		if !ok {
-			continue
-		}
-		prefix := "  "
-		if focused {
-			prefix = "> "
-		}
-		lines = append(lines, truncVis(prefix+r.optionCardLine(el, el.String("value") == selected), width))
-	}
-	if len(lines) == 0 {
-		lines = append(lines, r.styled("(no options)", "2"))
-	}
-	return lines
 }
 
 func (r *Renderer) carouselLines(e *Element, width int) []string {

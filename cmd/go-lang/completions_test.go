@@ -22,7 +22,7 @@ var completionFlags = []string{
 
 var completionDemos = []string{
 	"signup", "dashboard", "repos", "live", "liveboard", "gallery", "solar", "showcase", "lander",
-	"capacity", "transit", "incident",
+	"capacity", "transit", "incident", "nightline",
 }
 
 func TestCompletionsScript(t *testing.T) {

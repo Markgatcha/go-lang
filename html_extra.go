@@ -40,10 +40,7 @@ func htmlTagBlock(e *Element) string {
 }
 
 func htmlChips(e *Element, state map[string]any) string {
-	sel := map[string]bool{}
-	for _, v := range anyListOf(e.Get("defaultValue")) {
-		sel[anyTextOf(v)] = true
-	}
+	sel := selectedSet(&Renderer{state: state}, e)
 	typ := "checkbox"
 	if e.String("type") == "single" {
 		typ = "radio"
@@ -54,7 +51,10 @@ func htmlChips(e *Element, state map[string]any) string {
 		if sel[itemValueHTML(item)] {
 			checked = " checked"
 		}
-		b.WriteString(fmt.Sprintf("<label class=\"tag\"><input type=\"%s\" value=\"%s\"%s> %s</label> ", typ, htmlEsc(itemValueHTML(item)), checked, htmlEsc(itemLabelHTML(item))))
+		if disabledChoice(item) {
+			checked += " disabled"
+		}
+		b.WriteString(fmt.Sprintf("<label class=\"tag\"><input type=\"%s\" name=\"%s\" value=\"%s\"%s> %s</label> ", typ, htmlEsc(e.String("name")), htmlEsc(itemValueHTML(item)), checked, htmlEsc(itemLabelHTML(item))))
 	}
 	return b.String()
 }
@@ -213,12 +213,12 @@ func htmlOptionCardLine(e *Element, selected bool) string {
 	return out + "</div>"
 }
 
-func htmlOptionCards(e *Element) string {
-	selected := anyTextOf(e.Get("defaultValue"))
+func htmlOptionCards(e *Element, state map[string]any) string {
+	selected := selectedSet(&Renderer{state: state}, e)
 	var b strings.Builder
 	for _, it := range anyListOf(e.Get("items")) {
 		if el, ok := it.(*Element); ok {
-			b.WriteString(htmlOptionCardLine(el, el.String("value") == selected))
+			b.WriteString(htmlOptionCardLine(el, selected[itemValueHTML(el)]))
 		}
 	}
 	return b.String()

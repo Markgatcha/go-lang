@@ -119,8 +119,7 @@ func plainDeep(v any) any {
 			return v
 		}
 		var out *Object
-		for _, k := range t.Keys() {
-			item, _ := t.Get(k)
+		for k, item := range t.All() {
 			next := plainDeep(item)
 			if out == nil {
 				if identical(next, item) {
