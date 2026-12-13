@@ -205,7 +205,7 @@ func (cn *interactiveCore) render(focus *int) []hitSpan {
 	// Record controls while rendering so hidden tabs and closed modals
 	// never take keyboard focus or shift mouse indices.
 	r := NewRenderer(cn.width, cn.color, WithFocusIndex(*focus))
-	r.typed, r.tabs, r.cursor = cn.typedValues(), cn.tabs, cn.cursor
+	r.tabs, r.cursor = cn.tabs, cn.cursor
 	r.controls = []*Element{}
 	lines, spans := r.hitMap(cn.s.Result())
 	if *focus > 0 && *focus >= len(r.controls) {
@@ -322,33 +322,17 @@ func windowSpans(spans []hitSpan, offset, maxVis int) []hitSpan {
 	return out
 }
 
-// typedValues converts Session typed field values to the flat
-// map the Renderer consults by field name.
-func (cn *interactiveCore) typedValues() map[string]any {
-	if len(cn.s.typed) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(cn.s.typed))
-	for k, f := range cn.s.typed {
-		out[k] = f.value
-	}
-	return out
-}
-
 // Read from the live session on each edit. A button may have reset
 // the field, or replaced the list of choices since the last keystroke.
 func (cn *interactiveCore) fieldValue(el *Element) any {
 	if b, ok := fieldProp(el).(*Binding); ok && b != nil {
 		return cn.s.State()[b.Name]
 	}
-	if field, ok := cn.s.typed[fieldName(el)]; ok {
-		return field.value
-	}
 	return fieldProp(el)
 }
 
 func (cn *interactiveCore) applyEdit(el *Element, value any) {
-	cn.s.editField(el, fieldName(el), cn.s.formOf(el), value)
+	cn.s.editField(el, value)
 }
 
 func (cn *interactiveCore) activate(el *Element) {

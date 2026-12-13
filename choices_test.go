@@ -151,3 +151,40 @@ root = Select("station",["a","b","c","d","e",SelectItem("e6","East End")],null,n
 		t.Fatal(frame)
 	}
 }
+
+func TestSameNamedFormChoices(t *testing.T) {
+	s := NewSession(nil, `root = Stack([Form("first", [a], [x]), Form("second", [b], [y])])
+x = CheckBoxGroup("tags", ["red", "blue"])
+y = CheckBoxGroup("tags", ["red", "blue"])
+a = Button("Apply", @ToAssistant("first"))
+b = Button("Apply", @ToAssistant("second"))
+`, nil)
+	driveKeys(t, s, " \t\t\x1b[B ")
+	for form, btn := range map[string]string{"first": "a", "second": "b"} {
+		event := s.Click(btn)[0]
+		if event.FormName == nil || *event.FormName != form {
+			t.Fatalf("lost %s form: %+v", form, event)
+		}
+		fields := event.FormState[form].(map[string]any)
+		want := "red"
+		if form == "second" {
+			want = "blue"
+		}
+		if !reflect.DeepEqual(fields["tags"].(map[string]any)["value"], []any{want}) {
+			t.Fatal(fields)
+		}
+	}
+	frame := NewRenderer(72, false).Render(s.Result())
+	if strings.Count(frame, "[x] red") != 1 || strings.Count(frame, "[x] blue") != 1 {
+		t.Fatal(frame)
+	}
+}
+
+func TestAnonymousGroupsKeepEdits(t *testing.T) {
+	s := NewSession(nil, `root = Stack([SwitchGroup(null,[SwitchItem("a","First")]),SwitchGroup(null,[SwitchItem("b","Second",true)]),Button("Send",@ToAssistant("go"))])`, nil)
+	driveKeys(t, s, " \t \t\r")
+	frame := NewRenderer(72, false).Render(s.Result())
+	if !strings.Contains(frame, "First (on)") || !strings.Contains(frame, "Second (off)") || s.Events()[0].FormState != nil {
+		t.Fatal(frame, s.Events())
+	}
+}

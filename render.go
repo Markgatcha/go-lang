@@ -26,7 +26,6 @@ type Renderer struct {
 	focusCount int
 	legacySeen bool
 	state      map[string]any
-	typed      map[string]any // host-typed field values by input name (interactive hosts)
 
 	// A non-nil targets slice enables hit testing. Record dimensions
 	// at the actual layout width, before parents add borders and padding.
@@ -853,11 +852,6 @@ func (r *Renderer) fieldLine(display string, width int, placeholder bool, focuse
 func (r *Renderer) inputDisplay(e *Element) (string, bool) {
 	typ := e.String("type")
 	val := r.resolve(e.Get("value"))
-	if r.typed != nil && e.String("name") != "" {
-		if tv, ok := r.typed[e.String("name")]; ok {
-			val = tv
-		}
-	}
 	if s, ok := val.(string); ok && s != "" {
 		if typ == "password" {
 			return strings.Repeat("•", len([]rune(s))), false
@@ -917,11 +911,6 @@ func (r *Renderer) selectedIndex(items []any, selected string) int {
 func (r *Renderer) selectLines(e *Element, width int, focused bool) []string {
 	items := anyList(e.Get("items"))
 	selected := r.anyText(e.Get("value"))
-	if r.typed != nil {
-		if tv, ok := r.typed[e.String("name")]; ok {
-			selected = r.anyText(tv)
-		}
-	}
 	display := selected
 	selectedIndex := r.selectedIndex(items, selected)
 	if selectedIndex >= 0 {
@@ -1105,13 +1094,6 @@ func anyElements(elems []*Element) []any {
 func (r *Renderer) sliderLines(e *Element, width int, focused bool) []string {
 	label := e.String("label")
 	value := anyNum(r.resolve(e.Get("value")), 0)
-	if r.typed != nil {
-		if tv, ok := r.typed[e.ID]; ok && e.ID != "" {
-			value = anyNum(tv, value)
-		} else if tv, ok := r.typed[e.String("name")]; ok {
-			value = anyNum(tv, value)
-		}
-	}
 	min := numProp(e, "min", 0)
 	max := numProp(e, "max", 100)
 	if max <= min {

@@ -5,10 +5,14 @@ import "strings"
 // Chips and option cards store their initial selection in defaultValue.
 // A live binding overrides item-level checked defaults, even when empty.
 func fieldProp(e *Element) any {
+	return e.Get(fieldPropName(e))
+}
+
+func fieldPropName(e *Element) string {
 	if e.Type == "Chips" || e.Type == "OptionCards" {
-		return e.Get("defaultValue")
+		return "defaultValue"
 	}
-	return e.Get("value")
+	return "value"
 }
 
 func singleChoice(e *Element) bool {
@@ -38,9 +42,6 @@ func choiceValues(e *Element, value any) []any {
 
 func selectedSet(r *Renderer, e *Element) map[string]bool {
 	value := r.resolve(fieldProp(e))
-	if v, ok := r.typed[fieldName(e)]; ok {
-		value = v
-	}
 	selected := map[string]bool{}
 	for _, v := range choiceValues(e, value) {
 		selected[r.anyText(v)] = true
