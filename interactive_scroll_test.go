@@ -128,7 +128,7 @@ func TestNarrowFooter(t *testing.T) {
 				if typ == "Input" {
 					quit = "Esc quit"
 				}
-				if visLen(hint) > width || !strings.Contains(hint, key) || !strings.Contains(hint, "Tab") || !strings.Contains(hint, quit) {
+				if visLen(hint) >= width || !strings.Contains(hint, key) || !strings.Contains(hint, "Tab") || !strings.Contains(hint, quit) {
 					t.Errorf("%s at %d columns: %q", typ, width, hint)
 				}
 			}

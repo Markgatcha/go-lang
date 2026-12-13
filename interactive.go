@@ -310,7 +310,9 @@ func (cn *interactiveCore) footer(el *Element, total int) string {
 		compact + "Tab · " + quit,
 		keys,
 	} {
-		if visLen(hint) <= cn.width {
+		// Leave the last cell free. At the right margin the erase
+		// sequence after the footer can clear the last glyph.
+		if visLen(hint) < cn.width {
 			return hint
 		}
 	}
