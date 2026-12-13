@@ -639,7 +639,8 @@ func isInputField(typ string) bool {
 
 func (s *Session) findInput(name string) *Element {
 	var byID, byName, fallback *Element
-	walkTree(s.result.Root, &Renderer{state: s.State()}, func(e *Element, _ fieldKey, hidden bool) {
+	var firstForm string
+	walkTree(s.result.Root, &Renderer{state: s.State()}, func(e *Element, scope fieldKey, hidden bool) {
 		if !isInputField(e.Type) {
 			return
 		}
@@ -647,11 +648,14 @@ func (s *Session) findInput(name string) *Element {
 			byID = e
 		}
 		if e.String("name") == name {
-			if !hidden && byName == nil {
-				byName = e
-			}
+			// Name lookup belongs to the first matching form. Only
+			// prefer visible panels within that same form.
 			if fallback == nil {
 				fallback = e
+				firstForm = scope.form
+			}
+			if !hidden && byName == nil && scope.form == firstForm {
+				byName = e
 			}
 		}
 	})

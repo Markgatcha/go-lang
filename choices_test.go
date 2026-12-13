@@ -329,6 +329,19 @@ send = Button("Send",@ToAssistant("done"))
 	checkTripField(t, s, "city", "London")
 }
 
+func TestNamedEditStaysInFirstForm(t *testing.T) {
+	s := NewSession(nil, `root = Stack([Form("trip",[send],[tabs]),Form("other",[second],[Input("city")])])
+tabs = Tabs([TabItem("one","First",TextContent("Start")), TabItem("two","Second",Input("city"))])
+send = Button("Send",@ToAssistant("done"))
+second = Button("Other",@ToAssistant("other"))
+`, nil)
+	s.Type("city", "London")
+	checkTripField(t, s, "city", "London")
+	if s.Click("second")[0].FormState != nil {
+		t.Error("named edit escaped the first form")
+	}
+}
+
 func TestConditionalInlineTabsKeepEdit(t *testing.T) {
 	s := NewSession(nil, `$show = false
 root = Form("trip",[toggle,send],[$show ? Tabs([TabItem("one","Other",Input("other"))]) : null,Tabs([TabItem("one","First",TextContent("start")),TabItem("two","Second",Input("city"))])])
